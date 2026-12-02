@@ -13,7 +13,7 @@
         "lon": 2.9822,
         "type": "arrêt de bus « Aydat − Base Nautique » (OpenStreetMap), à proximité de la base nautique",
         "verifiees": false,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "https://nominatim.openstreetmap.org/search?format=jsonv2&q=Base+nautique+Aydat (2026-12-02)",
         "note": "Aucune base nautique ni mise à l'eau cartographiée trouvée ; point = arrêt de bus nommé « Base Nautique », ~400 m de la valeur du cadrage (45.664, 2.985). À vérifier sur la carte."
       },
@@ -21,11 +21,9 @@
       "temps_route_approx": true,
       "secteurs": [
         { "nom": "SO", "debut": 202.5, "fin": 247.5, "niveau": "principal" },
-        { "nom": "N", "debut": 337.5, "fin": 22.5, "niveau": "possible" },
-        { "nom": "NE", "debut": 22.5, "fin": 67.5, "niveau": "possible" },
-        { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "possible" }
+        { "nom": "NE", "debut": 22.5, "fin": 67.5, "niveau": "principal" }
       ],
-      "secteurs_source": "cadrage (non modifié)",
+      "secteurs_source": "Choix de Mathieu (2026-12-02) : SO et NE ; N et S retirés.",
       "notes": "Petit (~65 ha), boisé, rafaleux. École de voile sur place (wing).",
       "sources": [
         "https://www.clermontauvergnevolcans.com/fiches/ecole-de-voile-du-lac-daydat/"
@@ -41,7 +39,7 @@
         "lon": 3.4154,
         "type": "cale de mise à l'eau (slipway) près du Club Nautique de Vichy (OpenStreetMap)",
         "verifiees": true,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : way leisure=slipway 46.1276517, 3.4154105 ; Club Nautique de Vichy 46.129466, 3.415701 ; Port de la Rotonde 46.1289, 3.4155 (2026-12-02)",
         "note": "Le cadrage (46.120, 3.418) tombe vers la plage des Célestins, ~900 m plus au sud."
       },
@@ -76,7 +74,7 @@
         "lon": 2.4850,
         "type": "cale de mise à l'eau (slipway) à la plage des Aubazines (OpenStreetMap)",
         "verifiees": true,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : node leisure=slipway 45.4197053, 2.4850343 ; Plages des Aubazines 45.4198, 2.4838 ; fiche Cirkwi du lac 45.4169, 2.4834 (https://www.cirkwi.com/fr/point-interet/2626686-retenue-du-barrage-de-bort-les-orgues) (2026-12-02)",
         "note": "Le cadrage (45.442, 2.506) est ~3,5 km plus au nord-est, vers le milieu du lac. Autre accès : plage de la Siauve (rive cantalienne) 45.4286, 2.5009. Le club nautique des Aubazines sert de point d'accueil (source : résultat de recherche, fiche non lue)."
       },
@@ -103,7 +101,7 @@
         "lon": 3.1122,
         "type": "base nautique de Mallet (nœud OpenStreetMap leisure/sailing, base de loisirs Garabit-Mallet, presqu'île du Cheylet)",
         "verifiees": true,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : node 44.9228811, 3.1121738 (« Base Nautique », sport=sailing) ; Plage de Mallet 44.9108531, 3.1161994 ; site de la base https://www.basedeloisirs-garabit-mallet.com/ (adresse : presqu'île du Cheylet, 15320 Val d'Arcomie) (2026-12-02)",
         "note": "Le lieu existe et l'on y navigue : école de voile (catamaran, funboard, dériveur) ; baignade surveillée juillet-août. Le cadrage (44.95, 3.07) était à ~4 km de la base. Autre point : base nautique de Garabit (motonautique) 44.9734, 3.1618, plus au nord."
       },
@@ -128,17 +126,17 @@
         "lon": 3.8343,
         "type": "Base Nautique de Naussac (OpenStreetMap : sailing, windsurf, kitesurf, canoë)",
         "verifiees": true,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : node 44.7354307, 3.8342597 ; cale 44.7354, 3.8331 ; Nominatim https://nominatim.openstreetmap.org/search?q=base+nautique+Naussac (2026-12-02)",
         "note": "Concorde avec le cadrage (44.736, 3.835). Autre point : spot de kite « Mas d'Armand » (OSM) 44.7310, 3.8285, et position du spot sur Let's Kite 44.7425, 3.8094."
       },
       "temps_route_min": 120,
       "temps_route_approx": true,
       "secteurs": [
-        { "nom": "S+SSO", "debut": 157.5, "fin": 213.75, "niveau": "principal" },
-        { "nom": "NO", "debut": 292.5, "fin": 337.5, "niveau": "possible" }
+        { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "principal" },
+        { "nom": "N", "debut": 337.5, "fin": 22.5, "niveau": "principal" }
       ],
-      "secteurs_source": "cadrage S 157.5–202.5, ÉLARGI à 213.75 (corrigé le 2026-12-02) : Let's Kite indique « Le spot marche par vent de S, SSO, NO » (SSO = 191.25–213.75). NO inchangé.",
+      "secteurs_source": "Choix de Mathieu (2026-12-02) : S et N. Let's Kite cite S, SSO, NO ; le cadrage note le N pur irrégulier sous 20 nœuds et le NE à éviter.",
       "notes": "S fréquent mais rafaleux ; NO rare mais régulier. Éviter NE (très irrégulier ; N à ESE « non praticable » selon Let's Kite). Niveau d'eau en baisse de mi-été à l'automne. Règles du plan d'eau : demander à la base nautique.",
       "sources": [
         "https://lets-kite.com/fr/spots/1180/kitesurf/naussac"
@@ -154,7 +152,7 @@
         "lon": 2.7751,
         "type": "cale de mise à l'eau aux Vernhes, Salles-Curan (OpenStreetMap), à côté de la plage des Vernhes",
         "verifiees": false,
-        "validees_par_mathieu": false,
+        "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : node leisure=slipway 44.2075002, 2.7751142 ; Plage des Vernhes II 44.2079, 2.7753 (Nominatim) (2026-12-02)",
         "note": "Lac de ~1 260 ha avec de nombreux accès : le choix du point n'est pas établi. Le cadrage (44.20, 2.77) est proche. Le seul spot de kite cité (plage du Caussanel, entre Pont-de-Salars et Salles-Curan) n'a pas de coordonnées trouvées. Autre base : base nautique d'Arvieu 44.2077, 2.7109 (rive ouest, ~5 km)."
       },

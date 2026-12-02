@@ -38,11 +38,11 @@ Six lacs en v1, stockés dans un fichier de configuration (`lakes.json`) et modi
 
 | Lac | Route depuis Châteaugay | Coordonnées approx. (lat, lon) | Vents favorables | Notes |
 |---|---|---|---|---|
-| Aydat | ~40 min | 45.6667, 2.9822 (corrigé le 2026-12-02, à vérifier) | SO surtout ; N, NE, S possibles | Petit (~65 ha), boisé, rafaleux. École de voile sur place (wing). |
+| Aydat | ~40 min | 45.6667, 2.9822 (corrigé le 2026-12-02, à vérifier) | SO et NE (choix de Mathieu, corrigé le 2026-12-02) | Petit (~65 ha), boisé, rafaleux. École de voile sur place (wing). |
 | Lac d'Allier, Vichy | ~40 min | 46.1277, 3.4154 (corrigé le 2026-12-02) | NNE et SSO (axe nord-sud) | ~300 m de large. Vent plutôt l'hiver, souvent en rafales. |
 | Bort-les-Orgues | ~1 h 20 | 45.4197, 2.4850 (corrigé le 2026-12-02) | SSO et NNE | Gorge nord-sud. Navigation encadrée par arrêté préfectoral n° 2015-1040. |
 | Mallet (Garabit-Grandval) | ~1 h 30–1 h 45 | 44.9229, 3.1122 (corrigé le 2026-12-02 : base nautique de Mallet, existe, voile et funboard) | S | Vent non vérifié par source ; règles wingfoil à demander à la base. |
-| Naussac | ~2 h | 44.7354, 3.8343 | S et SSO (fréquent, rafaleux ; SSO ajouté le 2026-12-02, source Let's Kite) ; NO (rare, régulier) | Éviter NE. N pur irrégulier sous 20 nœuds. Niveau d'eau en baisse de mi-été à l'automne. |
+| Naussac | ~2 h | 44.7354, 3.8343 | S et N (choix de Mathieu, corrigé le 2026-12-02) ; Let's Kite cite aussi SSO et NO | Éviter NE. N pur irrégulier sous 20 nœuds. Niveau d'eau en baisse de mi-été à l'automne. |
 | Pareloup | ~2 h 30 | 44.2075, 2.7751 (corrigé le 2026-12-02 : cale des Vernhes, à vérifier) | SE et NO | Un blog local cite aussi le S/SSE ; règles kite/wing non confirmées (lac EDF). |
 
 Chaque direction est stockée en secteur de degrés (ex. SO = 202,5°–247,5°) pour permettre une tolérance réglable de ±22,5°.
