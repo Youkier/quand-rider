@@ -115,7 +115,7 @@ Méthode : Nominatim (`https://nominatim.openstreetmap.org/search?format=jsonv2&
 
 Sources : `curl http://api.pioupiou.fr/v1/live/all` ; https://doc-v1.openwindmap.org/ ; `curl https://api.openwindmap.org/v1/live/2011`.
 - `/v1/live/all` renvoie 744 stations (champs `location.latitude/longitude`, `measurements.date`, `wind_speed_avg`, `wind_speed_max`, `wind_heading`, `status.state`). **En-tête `Access-Control-Allow-Origin: *`** : appelable depuis le navigateur. Une station : `/v1/live/<id>`.
-- **L'API v1 d'api.pioupiou.fr est dépréciée** (en-têtes `Deprecation: @1794700800` = 2026-11-14 UTC, `Link: <https://api.openwindmap.org/v1/live/all>; rel="successor-version"`). `https://api.openwindmap.org/v1/live/<id>` répond 200, CORS `*`. À utiliser. Unité du vent des mesures : non lue dans la doc (à vérifier avant tout calcul ; probablement km/h, non vérifié).
+- **L'API v1 d'api.pioupiou.fr est dépréciée** (en-têtes `Deprecation: @1794700800` = 2026-11-14 UTC, `Link: <https://api.openwindmap.org/v1/live/all>; rel="successor-version"`). `https://api.openwindmap.org/v1/live/<id>` répond 200, CORS `*`. À utiliser. Unité du vent : voir « Étape 4a » ci-dessous (km/h).
 - Licence : https://doc-v1.openwindmap.org/data-licensing (page non lue), attribution demandée dans la réponse : « (c) contributors of the OpenWindMap wind network <https://www.openwindmap.org> ». Limites d'appel : non trouvées.
 - Station par lac (distance à la mise à l'eau retenue, 2026-12-02) : Vichy → « VERNET VICHYPARAPENTE » (id 2011) 4,2 km, active, site de parapente (représentativité inconnue) ; Aydat → Puy-de-Dôme Sud (2209) 11,8 km, au sommet, non représentative ; Bort → Niermont 31 km ; Mallet → Brezons 25 km ; Naussac → Tanargue 23 km ; Pareloup → Déco Brunas 32 km : trop loin, `balise: null`. Autres réseaux (Windy, Météo-France, Winds-up…) non explorés.
 - Lien public d'une station : https://www.openwindmap.org/PP<id> redirige vers https://www.openwindmap.org/windbird-<id> (200).
@@ -146,9 +146,35 @@ Résultat : **aucune source gratuite exploitable trouvée** pour la température
 
 **3. Copernicus** : produit « Lake Surface Water Temperature 2016-présent, 1 km, tous les 10 jours, quasi temps réel » du service Global Land (https://land.copernicus.eu/api/en/products/temperature-and-reflectance/lake-surface-water-temperature-near-real-time-v1-0-1km). Couverture : ~1 000 lacs mondiaux, liste non consultée donc présence des six lacs non vérifiée (de petits lacs comme Aydat ou une gorge étroite comme Bort sont improbables à 1 km). Inscription et délai : non vérifiés. Une valeur par décade, trop lente et trop grossière pour une aide à la décision quotidienne. Le jeu du Climate Data Store a environ 6 mois de retard. Non retenu.
 
+## 2026-12-02 – Étape 4a : `daily` et `timeformat=unixtime`, unité de la balise, poids réels
+
+Appels en lecture (api.open-meteo.com/v1/meteofrance, ensemble-api.open-meteo.com/v1/ensemble, api.openwindmap.org), Aydat 45.6667/2.9822 et Vichy 46.1277/3.4154, vers 21 h 40 heure de Paris.
+
+**`daily` avec `timeformat=unixtime`**
+- `daily=sunrise,sunset&timeformat=unixtime` renvoie de vrais instants UTC en secondes (`daily_units` : `"unixtime"`), par exemple lever 1796195364 (2026-12-02 07:09:24 UTC = 08:09 Paris) et coucher 1796227524 (16:05:24 UTC = 17:05 Paris), valeurs **identiques avec ou sans** `timezone=Europe/Paris`.
+- Sans `timezone` : `timezone":"GMT"`, `utc_offset_seconds":0`, `daily.time` = minuit UTC (1796169600). Avec `timezone=Europe/Paris` : `utc_offset_seconds":3600`, `daily.time` = minuit Paris, et `hourly.time` aussi décalé d'un seul décalage (cause du défaut d'heure d'été constaté par le tech-lead). **Choix : ne pas envoyer `timezone`** ; `openmeteo.js` classe lever et coucher par jour de Paris avec `jourLocal(lever)`.
+- Avec plusieurs modèles, les clés `daily` sont suffixées par modèle (`sunrise_meteofrance_arome_france_hd`, `sunrise_ecmwf_ifs025_ensemble`, `sunrise_ncep_gefs025`) ; valeurs du même ordre (à quelques secondes près entre modèles). L'API d'ensemble fournit aussi `daily=sunrise,sunset` (grille 0,25° : décalage de quelques secondes). Le soleil des ensembles couvre les jours au-delà du déterministe.
+- Un seul lieu demandé : la réponse est un objet, pas un tableau (gérer les deux).
+- Sans `wind_speed_unit=kn`, l'API répond en km/h (`hourly_units` : `"km/h"`) : `openmeteo.js` refuse toute réponse dont l'unité du vent n'est pas `kn`.
+
+**Dates passées (`start_date`/`end_date`)**
+- `/v1/meteofrance` accepte des dates passées dans une fenêtre glissante (message d'erreur : « start_date is out of allowed range from 2026-08-31 to 2026-12-17 » ; la date du 2026-03-28 est refusée) : le changement d'heure de **mars 2026 n'est pas enregistrable**, celui du 25 octobre 2026 (journée de 25 h) l'est ; AROME et ARPEGE y donnent des valeurs non nulles. Fixture `tests/fixtures/openmeteo-deterministe-dst.json`. À renouveler avant la sortie de la fenêtre (fin février 2027) : le changement d'heure de mars 2027 sera rejouable en direct.
+- `/v1/ensemble` accepte la même date passée mais renvoie `null` partout pour le 24–26 octobre 2026 (fixture `openmeteo-ensemble-dst.json`, utile comme cas « tout indisponible »).
+- Une requête d'ensemble avec **un seul modèle** renvoie des clés **sans suffixe de modèle** (`wind_speed_10m_member01`) ; `openmeteo.js` demande toujours les deux modèles.
+
+**Balise OpenWindMap, unité**
+- Doc https://doc-v1.openwindmap.org/api/live/ (lue le 2026-12-02) : vitesses en **km/h** (« divide by 1.852 for converting to knots »), moyenne sur les 4 minutes avant `measurements.date` ; `wind_heading` en degrés, « 0° means the wind is blowing from North » (donc direction d'où vient le vent, même convention que Open-Meteo) ; dates ISO 8601 UTC ; `status.state` : `on`, `off` (arrêtée) ou `null`.
+- Appel `https://api.openwindmap.org/v1/live/2011` (21:42 UTC) : `wind_speed_avg` 3, `wind_speed_max` 4.25, `wind_speed_min` 2.25, `wind_heading` 180, date 2026-12-02T21:40:50.000Z, `state` « on ». Conversion : 3 km/h = 1,62 nd. Fixture `tests/fixtures/openwindmap-balise.json`. Le fichier contient `attribution` (« (c) contributors of the OpenWindMap wind network ») à reprendre dans le pied de page.
+
+**Poids réels (6 lacs, valeurs de `lakes.json`, requêtes de `construireUrls`, sans compression)**
+- Déterministe, 4 jours, 8 variables + soleil : 59 925 octets.
+- Ensemble, 11 jours (`ensemble_portee_jours` + 1), `wind_speed_10m,wind_direction_10m,cape` + soleil : 1 691 750 octets (environ 0,4 Mo en gzip d'après les mesures précédentes). Dépasse le tiers du quota de `localStorage` (~5 Mo) : cache à surveiller (voir rapport).
+- `forecast_days` : un jour de plus que nécessaire, la réponse étant en UTC (un appel juste après minuit à Paris commence encore la veille).
+- Fixtures : 2 lacs, 3 jours, ensembles tronqués à 5 membres par modèle (contrôle + member01..04) ; 751 à 30 278 octets par fichier.
+
 ## À vérifier
 
-- Balises OpenWindMap : unité du vent (nœuds ? km/h ?), page de licence, limites d'appel.
+- Balises OpenWindMap : page de licence, limites d'appel (unité du vent : résolue le 2026-12-02, km/h).
 - ntfy : limites de débit de ntfy.sh ; accents dans les en-têtes avec `fetch` de Node.
 - GitHub Actions : un commit de `state.json` par le workflow évite-t-il la désactivation à 60 jours ? Comportement réel de `timezone` au changement d'heure.
 - Formule exacte de décompte des appels Open-Meteo pour plusieurs lieux et modèles.

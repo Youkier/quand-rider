@@ -10,7 +10,7 @@ Tout ce qui est écrit ici a été vérifié ; les détails, sources et dates so
 ## Règles
 
 - API gratuite, sans clé, appelable depuis le navigateur. Usage non commercial, quota quotidien : une requête groupée par modèle pour tous les lacs, réponses en cache.
-- Paramètres communs : `wind_speed_unit=kn`, `timeformat=unixtime` (horodatages en secondes UTC, convertis en ms par `openmeteo.js`). **Ne pas utiliser `timezone=Europe/Paris`** : Open-Meteo applique un seul décalage à toute la réponse (mesuré : coucher du 20/10 donné à 17:53 au lieu de 18:53 en heure d'été). L'heure et le jour de Paris sont calculés dans `core.js` par `Intl` (`jourLocal`, `heureLocale`). Lever et coucher (`daily`) : le comportement de `timeformat=unixtime` avec `daily` reste à vérifier par appel avant d'écrire `openmeteo.js`.
+- Paramètres communs : `wind_speed_unit=kn`, `timeformat=unixtime` (horodatages en secondes UTC, convertis en ms par `openmeteo.js`). **Ne pas utiliser `timezone=Europe/Paris`** : Open-Meteo applique un seul décalage à toute la réponse (mesuré : coucher du 20/10 donné à 17:53 au lieu de 18:53 en heure d'été). L'heure et le jour de Paris sont calculés dans `core.js` par `Intl` (`jourLocal`, `heureLocale`). Lever et coucher (`daily=sunrise,sunset`) avec `timeformat=unixtime` : vrais instants UTC (vérifié 2026-12-02), classés par jour de Paris par `openmeteo.js`.
 - Plusieurs lieux dans un appel : `latitude=45.664,46.120&longitude=2.985,3.418` → la réponse est un tableau, un élément par lieu, dans le même ordre.
 - Une valeur `null` dans une série = indisponible pour cette heure (par exemple au-delà de la portée d'un modèle).
 
@@ -34,7 +34,7 @@ Poids pour 6 lacs, 2 modèles, 8 variables + soleil, 5 jours : 79 Ko bruts, 11 K
 
 Orage AROME : aucune source ne donne un seuil net de CAPE. Seuil retenu par Mathieu (2026-12-02) : `cape` ≥ 1000 J/kg → orage possible, heure non navigable ; réglable dans `profile.json`, à recaler au rodage (voir `docs/meteo-findings.md`). `cape` `null` → heure indisponible. ARPEGE : `weather_code` orage en plus du même seuil.
 
-**À vérifier encore** : comportement en heure d'été.
+Heure d'été : le `timezone` d'Open-Meteo est évité (voir plus haut) ; journée de 25 h rejouée par fixture (25-10-2026).
 
 ## Quota
 
@@ -53,7 +53,11 @@ Les rafales (`wind_gusts_10m`) sont fournies **par membre**. Réponses lourdes (
 
 ## Balises temps réel
 
-OpenWindMap / Pioupiou : API, CORS et conditions d'utilisation **à vérifier** avant intégration ; sinon simple lien vers la balise.
+OpenWindMap : `https://api.openwindmap.org/v1/live/<id>` (CORS `*`, l'ancienne `api.pioupiou.fr` est dépréciée). Vitesses en **km/h** (÷ 1,852 pour les nœuds), `wind_heading` en degrés d'où vient le vent, date ISO UTC, `status.state` `on`/`off`. Attribution à afficher. Licence détaillée et limites d'appel **à vérifier** (voir `docs/meteo-findings.md`).
+
+## Module `site/src/openmeteo.js`
+
+`construireUrls`, `normaliser` (`normaliserDeterministe`, `normaliserEnsemble`), `urlBalise`, `normaliserBalise` sont purs ; `charger({ lacs, profil, fetchFn, cache, maintenant })` fait les appels (cache 3 h déterministe, 6 h ensemble, 10 min balise, source en échec signalée dans `meta.erreurs`). `weather_code` AROME (null) → champ `code` omis. Réponse refusée si le vent n'est pas en `kn`. Fixtures : `node tools/enregistrer-fixtures.mjs`.
 
 ## ntfy
 

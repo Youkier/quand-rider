@@ -30,13 +30,13 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 - [x] Heures navigables, créneaux, aile, note, probabilité d'ensemble, statuts, recommandation (`site/src/core.js`, 2026-12-02).
 - [x] Tous les cas de la skill `calcul-creneaux` en tests sur données construites (`tests/aide.mjs`).
-- [ ] Fixtures réelles Open-Meteo (`tools/enregistrer-fixtures.mjs`, 2 lacs, 3 jours, 5 membres, < 100 Ko, date et URL dans le fichier) ; à faire avec `openmeteo.js`.
+- [x] Fixtures réelles Open-Meteo (`tools/enregistrer-fixtures.mjs`, 2 lacs, 3 jours, 5 membres, < 100 Ko, date et URL dans le fichier) ; à faire avec `openmeteo.js`.
 
 **Critère** : `node --test "tests/**/*.test.mjs"` passe ; aucun seuil en dur.
 
 ## Étape 4 – La page (`dev-web`, puis `ergonome` + `testeur-rider`, puis `testeur-relecteur`)
 
-- [ ] `site/src/openmeteo.js` (`meteo-integrateur`) : `construireUrl`/`normaliser` purs + `charger(fetchFn, cache)` ; `timeformat=unixtime` (vérifier `daily` par appel) ; **omettre `code` pour AROME** (l'API renvoie `null`, qui rendrait toutes les heures indisponibles), test sur une sortie réelle ; fixtures enregistrées (`tools/enregistrer-fixtures.mjs`).
+- [x] `site/src/openmeteo.js` (`meteo-integrateur`, 2026-12-02) : `construireUrl`/`normaliser` purs + `charger(fetchFn, cache)` ; `timeformat=unixtime` (vérifier `daily` par appel) ; **omettre `code` pour AROME** (l'API renvoie `null`, qui rendrait toutes les heures indisponibles), test sur une sortie réelle ; fixtures enregistrées (`tools/enregistrer-fixtures.mjs`).
 - [ ] Recommandation, tableau de bilan, détail, réglages, pied de page (crédit Open-Meteo CC BY 4.0).
 - [ ] Lien profond vers un lac et un jour (utilisé par les alertes).
 - [ ] Captures clair/sombre ; essai par Mathieu sur le Pixel.
