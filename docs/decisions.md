@@ -13,3 +13,4 @@ Une ligne ou deux par décision : date, décision, raison.
 - **2026-12-02** – Lacs validés par Mathieu : points de mise à l'eau des 6 lacs ; vents Aydat SO et NE, Naussac S et N (au lieu de S/SSO et NO), autres inchangés ; temps de route acceptés.
 - **2026-12-02** – Temps de route donnés par Mathieu (Aydat 40 min, Vichy 1 h, Bort 1 h 25, Mallet 1 h 30, Naussac 2 h 15, Pareloup 3 h). Poids de la note validés (durée 25, vent centré 25, rafales 20, direction 10, sec 10, route 10).
 - **2026-12-02** – Température de l'eau mise en attente (choix de Mathieu) : aucune source gratuite utilisable pour les 6 lacs (Hub'eau = rivières seulement, mesures en retard ; baignades et satellite inadaptés). v1 : moyenne mensuelle marquée « estimation » + relevé saisi à la main.
+- **2026-12-02** – Lacs candidats (Fades, Chambon, Guéry, Saint-Rémy, Villerest, Vassivière, Cantalès, Sarrans) écartés par Mathieu : v1 reste à 6 lacs.

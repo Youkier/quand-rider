@@ -1,5 +1,7 @@
 # Lacs candidats (recherche du 2026-12-02)
 
+> **Décision de Mathieu (2026-12-02) : aucun de ces lacs n'est ajouté (jugés pas intéressants).** Ce fichier reste comme trace de la recherche.
+
 Recherche en ligne, lecture seule. Rien n'est ajouté à `lakes.json` ni au cadrage. Légende : **source dit** = trouvé dans la source citée ; **déduction** = mon raisonnement, non sourcé.
 
 Limites de la recherche : les moteurs ont renvoyé peu de contenu sur ces lacs. Plusieurs PDF (arrêtés, dépliants) n'ont pas pu être lus (compressés). Let's Kite : les listes régionales sont paginées, seules certaines pages ont été lues ; aucun de ces lacs n'y a été vu, ce qui ne prouve pas leur absence. Aucun site de forum de pratiquants n'a donné de retour sur ces lacs.
