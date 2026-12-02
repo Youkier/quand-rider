@@ -17,7 +17,21 @@ const HEURE_MS = 3600000;
 // ---------------------------------------------------------------- calendrier
 
 const formateurs = new Map();
+// Mise en mémoire : un bilan réel appelle parties() des millions de fois pour ~240 instants
+// distincts (6,1 s -> 0,6 s mesuré). Mémoire bornée pour une page restée ouverte longtemps.
+const memoParties = new Map();
+
 function parties(t, fuseau) {
+  const cle = fuseau + '|' + t;
+  const connu = memoParties.get(cle);
+  if (connu) return connu;
+  const o = calculerParties(t, fuseau);
+  if (memoParties.size > 20000) memoParties.clear();
+  memoParties.set(cle, o);
+  return o;
+}
+
+function calculerParties(t, fuseau) {
   let f = formateurs.get(fuseau);
   if (!f) {
     f = new Intl.DateTimeFormat('en-GB', {
