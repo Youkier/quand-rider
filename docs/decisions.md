@@ -1,0 +1,8 @@
+# Journal des décisions
+
+Une ligne ou deux par décision : date, décision, raison.
+
+- **2026-12-02** – Organisation reprise de `recharge-ds3` : session principale = chef de projet ; agents `meteo-integrateur`, `dev-web`, `testeur-relecteur`, `ergonome`, `tech-lead`, `testeur-rider`. Pas de `tuya-integrateur` ni de `business-dev` (sans objet) ; `testeur-inconnu` remplacé par `testeur-rider` (demande de Mathieu).
+- **2026-12-02** – Compte GitHub Youkier, auteur des commits avec l'adresse masquée GitHub, dépôt public prévu `quand-rider` (comme `recharge-ds3`).
+- **2026-12-02** – Page, calcul et configuration sous `site/` (au lieu de la racine du cadrage) : seul `site/` est publié sur GitHub Pages, ce qui évite d'exposer `.claude/`, `scripts/` et `state.json`. `scripts/alerts.mjs` importe `site/src/core.js`.
+- **2026-12-02** – Risque d'orage avec AROME HD calculé à partir de la CAPE : Open-Meteo ne fournit pas `weather_code` pour ce modèle (constaté par appel). Seuil à fixer à l'étape 1.

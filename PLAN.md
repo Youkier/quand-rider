@@ -1,0 +1,57 @@
+# Plan de livraison – Quand Rider v1
+
+Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'acceptation, vérifiés, puis un point avec Mathieu.
+
+## Étape 0 – Mise en place ✅ (2026-12-02)
+
+- [x] Dossier, `CLAUDE.md`, agents, skills, réglages, contrôle avant commit, `.gitignore`.
+- [x] Dépôt git local, auteur `Mathieu <41308450+Youkier@users.noreply.github.com>`.
+- [ ] Dépôt GitHub `Youkier/quand-rider` créé (accord de Mathieu).
+
+## Étape 1 – Vérifier l'API Open-Meteo (`meteo-integrateur`)
+
+- [x] Noms des modèles AROME HD, ARPEGE Europe, ensembles ECMWF et GFS (2026-12-02).
+- [x] Portée AROME HD (~2,5 j) et ARPEGE (~4,5 j) constatée par appel (2026-12-02).
+- [ ] Portée et nombre de membres des ensembles ; poids d'une réponse pour 6 lacs.
+- [ ] Indicateur d'orage pour AROME (pas de `weather_code`) : seuil de CAPE, source.
+- [ ] Fréquence des sorties AROME HD (le cadrage dit « mise à jour horaire » : à vérifier).
+- [ ] Quota Open-Meteo : chiffres et conditions officielles.
+- [ ] Corriger `docs/cadrage.md` si besoin.
+
+**Critère** : chaque ligne de la skill `open-meteo` a une source dans `docs/meteo-findings.md`.
+
+## Étape 2 – Configuration (`meteo-integrateur` + Mathieu)
+
+- [ ] `site/config/lakes.json` : 6 lacs, coordonnées, secteurs en degrés, temps de route, liens balise.
+- [ ] `site/config/profile.json` : ailes et plages, tolérance, durée minimale, seuil de probabilité, poids de la note.
+- [ ] Coordonnées vérifiées sur une carte (Mallet et Pareloup en priorité) : liste à valider par Mathieu.
+
+## Étape 3 – `site/src/core.js` et tests (`tech-lead` avant, puis chef de projet ou `dev-web`, puis `testeur-relecteur`)
+
+- [ ] Heures navigables, créneaux, aile, note, probabilité d'ensemble, statuts, recommandation.
+- [ ] Tous les cas de la skill `calcul-creneaux` en tests, sur des données enregistrées (`tests/fixtures/`).
+
+**Critère** : `node --test "tests/**/*.test.mjs"` passe ; aucun seuil en dur.
+
+## Étape 4 – La page (`dev-web`, puis `ergonome` + `testeur-rider`, puis `testeur-relecteur`)
+
+- [ ] Recommandation, tableau de bilan, détail, réglages, pied de page.
+- [ ] Lien profond vers un lac et un jour (utilisé par les alertes).
+- [ ] Captures clair/sombre ; essai par Mathieu sur le Pixel.
+
+## Étape 5 – Publication GitHub Pages (accord de Mathieu)
+
+- [ ] `pages.yml` (tests puis publication de `site/`), réglages Pages par Mathieu, premier push.
+
+## Étape 6 – Alertes (`tech-lead` avant, `meteo-integrateur`, `testeur-rider` sur les textes, `testeur-relecteur`)
+
+- [ ] `scripts/alerts.mjs` (à blanc par défaut), `state.json`, `alerts.yml` (crons en UTC, heure de Paris vérifiée dans le script).
+- [ ] Secret `NTFY_TOPIC` saisi par Mathieu ; abonnement sur son téléphone ; une notification de test (accord de Mathieu).
+
+## Étape 7 – Rodage (une semaine)
+
+- [ ] Comparer prévisions, alertes et conditions réelles ; ajuster seuils et note.
+
+## Étape 8 – Nettoyage
+
+- [ ] Supprimer les deux tâches programmées Claude « Alerte vent wingfoil » (mercredi et vendredi).

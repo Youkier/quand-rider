@@ -1,0 +1,10 @@
+# Secrets : ne jamais versionner (tout fichier commençant par .env, sauf le modèle vide)
+.env*
+!.env.example
+
+# Divers
+node_modules/
+.DS_Store
+
+# Sorties locales (captures d'écran)
+dist/
