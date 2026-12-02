@@ -280,7 +280,8 @@ export function noterCreneau(creneau, lacId, profil) {
 
 /**
  * Analyse un jour d'une série. ctx = { profil, lac, soleil, maintenant }.
- * Jour J (celui de `maintenant`) : seules les heures t >= maintenant comptent.
+ * Jour J (celui de `maintenant`) : l'heure en cours et les suivantes comptent (t + 1 h > maintenant),
+ * pour qu'une mesure de balise récente puisse tomber dans le créneau (décision du 2026-12-02).
  * `couvert` : toutes les heures de jour (restantes) sont évaluables (ni série trop courte, ni null).
  * Résultat : { jour, evaluations, creneau (meilleur, avec note) | null, creneaux, couvert, heuresRestantes }
  */
@@ -288,7 +289,7 @@ export function analyserJour(serie, jour, ctx) {
   const { profil, maintenant } = ctx;
   const fuseau = profil.fuseau;
   const estJ = estNombre(maintenant) && jourLocal(maintenant, fuseau) === jour;
-  const garde = (t) => !estJ || t >= maintenant;
+  const garde = (t) => !estJ || t + HEURE_MS > maintenant;
 
   const evaluations = serie.heures
     .filter((h) => jourLocal(h.t, fuseau) === jour && garde(h.t))

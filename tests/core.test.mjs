@@ -305,14 +305,26 @@ test('meilleurCreneau : garde la meilleure note du jour', () => {
   assert.equal(typeof c.note, 'number');
 });
 
-test('jour J avec maintenant à 15 h : seules les heures t ≥ maintenant', () => {
+test('jour J : l’heure en cours compte, les heures passées non', () => {
   const hs = jourComplet(L, JOUR, plage(10, 17));
   const s = serie(L, 'arome_hd', hs);
   const c = meilleurCreneau(s, JOUR, { ...c0, maintenant: ts(JOUR, 15) });
   assert.equal(c.debut, ts(JOUR, 15));
   assert.equal(c.fin, ts(JOUR, 18));
+  // à 15 h 30 : l'heure de 15 h est en cours, elle compte encore
+  assert.equal(meilleurCreneau(s, JOUR, { ...c0, maintenant: ts(JOUR, 15) + 30 * 60000 }).debut, ts(JOUR, 15));
+  // à 16 h 00 pile : l'heure de 15 h est terminée
+  assert.equal(meilleurCreneau(s, JOUR, { ...c0, maintenant: ts(JOUR, 16) }).debut, ts(JOUR, 16));
   // à 17 h : une seule heure restante navigable (17 h) -> pas de créneau
   assert.equal(meilleurCreneau(s, JOUR, { ...c0, maintenant: ts(JOUR, 17) }), null);
+});
+
+test('statut Go : mesure de balise récente (passée) dans l’heure en cours du créneau', () => {
+  const maintenant = ts(J, 14) + 30 * 60000; // 14 h 30
+  const balise = { lac: L, t: ts(J, 14) + 25 * 60000, vent: ventCentre('7m') + 1, dir: dirFavorable(L) };
+  const s = statutJour([arome(J, plage(13, 16))], J, cs({ balise, maintenant }));
+  assert.equal(s.statut, 'go');
+  assert.match(s.raisons[0], /balise/);
 });
 
 test('analyserJour : couverture, jour sans soleil, série trop courte', () => {

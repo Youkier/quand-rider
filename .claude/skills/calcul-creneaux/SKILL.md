@@ -35,7 +35,7 @@ Une heure est navigable si **toutes** ces conditions sont vraies :
 - Un créneau = au moins `duree_min_h` (2) heures navigables **consécutives** (`t` espacés de 3 600 000 ms). **La durée est le nombre d'heures** : une seule heure navigable ne fait pas de créneau.
 - Une heure non navigable ou indisponible coupe le bloc.
 - Plage affichée : du début de la première heure à la fin de la dernière (points 13 h et 14 h → « 13 h–15 h »). `core.js` expose `debut` et `fin` en ms.
-- Jour J : seules les heures `t ≥ maintenant` comptent.
+- Jour J : l'heure en cours et les suivantes comptent (`t + 1 h > maintenant`) ; ainsi une mesure de balise récente tombe dans le créneau (décision du 2026-12-02).
 - On garde le meilleur créneau (note, puis durée, puis heure) par lac et par jour.
 
 ## Note de qualité (0–100)
