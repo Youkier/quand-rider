@@ -125,6 +125,12 @@ export function evaluerHeure(h, ctx) {
     pluie: estNombre(h.pluie) ? h.pluie : null,
   };
 
+  // Sans lac, la direction ne peut pas être vérifiée : jamais navigable en silence.
+  if (!lac || !Array.isArray(lac.secteurs)) {
+    r.raisons.push('lac ou secteurs de vent inconnus');
+    return r;
+  }
+
   const jour = jourLocal(h.t, profil.fuseau);
   const s = ctx.soleil && ctx.soleil.jours && ctx.soleil.jours[jour];
   if (!s || !estNombre(s.lever) || !estNombre(s.coucher)) {
@@ -168,7 +174,7 @@ export function evaluerHeure(h, ctx) {
     const minimum = Math.min(...profil.ailes.map((a) => a.vent_min_nd));
     r.raisons.push(r.vent < minimum ? 'vent trop faible' : 'vent hors plage');
   }
-  if (r.dir !== null && lac && !dansSecteurs(r.dir, lac.secteurs, profil.direction.tolerance_deg)) {
+  if (r.dir !== null && !dansSecteurs(r.dir, lac.secteurs, profil.direction.tolerance_deg)) {
     r.raisons.push('direction hors secteur');
   }
   const bloquee = r.raisons.length > 0;

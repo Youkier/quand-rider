@@ -124,6 +124,11 @@ test('soleil inconnu : heure indisponible', () => {
   assert.equal(r.etat, 'indisponible');
 });
 
+test('lac absent : heure indisponible, jamais navigable sans contrôle de direction', () => {
+  const r = evaluerHeure(heure(L, JOUR, 14), { ...c0, lac: null });
+  assert.equal(r.etat, 'indisponible');
+});
+
 test('null de vent, de direction ou d\'orage : indisponible', () => {
   assert.equal(ev({ vent: null }).etat, 'indisponible');
   assert.equal(ev({ dir: null }).etat, 'indisponible');

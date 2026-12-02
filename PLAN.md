@@ -36,7 +36,8 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 ## Étape 4 – La page (`dev-web`, puis `ergonome` + `testeur-rider`, puis `testeur-relecteur`)
 
-- [ ] Recommandation, tableau de bilan, détail, réglages, pied de page.
+- [ ] `site/src/openmeteo.js` (`meteo-integrateur`) : `construireUrl`/`normaliser` purs + `charger(fetchFn, cache)` ; `timeformat=unixtime` (vérifier `daily` par appel) ; **omettre `code` pour AROME** (l'API renvoie `null`, qui rendrait toutes les heures indisponibles), test sur une sortie réelle ; fixtures enregistrées (`tools/enregistrer-fixtures.mjs`).
+- [ ] Recommandation, tableau de bilan, détail, réglages, pied de page (crédit Open-Meteo CC BY 4.0).
 - [ ] Lien profond vers un lac et un jour (utilisé par les alertes).
 - [ ] Captures clair/sombre ; essai par Mathieu sur le Pixel.
 
