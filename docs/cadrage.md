@@ -57,7 +57,7 @@ Chaque échéance utilise le modèle le plus précis disponible ; le modèle uti
 |---|---|---|---|---|
 | Anticiper | J-10 à J-3 | Ensembles ECMWF et GFS (API Ensemble) | Probabilité d'un créneau navigable par lac et par jour, ex. « Sam · Bort · 65 % » | Possible |
 | Confirmer | J-2 et J-1 | AROME France HD (Météo-France), ARPEGE en relais au-delà de sa portée | Créneau horaire précis, vent moyen, rafales, direction, aile conseillée | Probable |
-| Décider | Jour J | Dernière sortie AROME (mise à jour horaire) + balise temps réel la plus proche | Go / No-go, écart prévision ↔ mesure | Go / Annulé |
+| Décider | Jour J | Dernière sortie AROME (mise à jour toutes les 3 heures, données horaires) + balise temps réel la plus proche | Go / No-go, écart prévision ↔ mesure | Go / Annulé |
 
 **Sources de données**
 

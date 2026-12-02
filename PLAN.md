@@ -6,17 +6,17 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 - [x] Dossier, `CLAUDE.md`, agents, skills, réglages, contrôle avant commit, `.gitignore`.
 - [x] Dépôt git local, auteur `Mathieu <41308450+Youkier@users.noreply.github.com>`.
-- [ ] Dépôt GitHub `Youkier/quand-rider` créé (accord de Mathieu).
+- [x] Dépôt GitHub `Youkier/quand-rider` créé et premier push (2026-12-02).
 
 ## Étape 1 – Vérifier l'API Open-Meteo (`meteo-integrateur`)
 
 - [x] Noms des modèles AROME HD, ARPEGE Europe, ensembles ECMWF et GFS (2026-12-02).
 - [x] Portée AROME HD (~2,5 j) et ARPEGE (~4,5 j) constatée par appel (2026-12-02).
-- [ ] Portée et nombre de membres des ensembles ; poids d'une réponse pour 6 lacs.
-- [ ] Indicateur d'orage pour AROME (pas de `weather_code`) : seuil de CAPE, source.
-- [ ] Fréquence des sorties AROME HD (le cadrage dit « mise à jour horaire » : à vérifier).
-- [ ] Quota Open-Meteo : chiffres et conditions officielles.
-- [ ] Corriger `docs/cadrage.md` si besoin.
+- [x] Portée et nombre de membres des ensembles ; poids d'une réponse pour 6 lacs (2026-12-02).
+- [x] Indicateur d'orage pour AROME : sources trouvées, aucun seuil net ; règle prudente CAPE ≥ 500 J/kg **à valider par Mathieu**.
+- [x] Fréquence des sorties AROME HD : toutes les 3 h (cadrage corrigé).
+- [x] Quota Open-Meteo : chiffres et conditions officielles (formule de décompte multi-lieux non publiée).
+- [x] Corriger `docs/cadrage.md` si besoin (ligne « Décider » : mise à jour toutes les 3 h).
 
 **Critère** : chaque ligne de la skill `open-meteo` a une source dans `docs/meteo-findings.md`.
 

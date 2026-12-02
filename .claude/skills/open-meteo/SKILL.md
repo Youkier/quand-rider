@@ -28,7 +28,17 @@ Avec plusieurs modèles, chaque série est suffixée par le nom du modèle (`win
 
 Lever et coucher du soleil : `daily=sunrise,sunset`.
 
-**À vérifier encore** : fréquence réelle des sorties AROME HD, seuil de CAPE à retenir pour « risque d'orage », comportement en heure d'été.
+Sorties (constaté 2026-12-02, doc + `https://api.open-meteo.com/data/<modele>/static/meta.json`) : AROME HD toutes les 3 h (données horaires, run disponible ~5 h après l'initialisation) ; ARPEGE Europe toutes les 6 h.
+
+Poids pour 6 lacs, 2 modèles, 8 variables + soleil, 5 jours : 79 Ko bruts, 11 Ko en gzip.
+
+Orage AROME : aucune source ne donne un seuil net de CAPE. Règle prudente proposée, **à valider par Mathieu** : `cape` ≥ 500 J/kg → orage possible, heure non navigable (voir `docs/meteo-findings.md`). `cape` `null` → heure indisponible.
+
+**À vérifier encore** : comportement en heure d'été.
+
+## Quota
+
+Gratuit, non commercial : moins de 10 000 appels/jour, 5 000/heure, 600/minute (300 000/mois selon la page tarifs). Une requête lourde (beaucoup de variables, de lieux, de modèles, longue période) compte pour plusieurs appels ; formule exacte non publiée. Données CC BY 4.0 : citer Open-Meteo dans le pied de page.
 
 ## Ensembles (Anticiper)
 
@@ -36,12 +46,10 @@ Point d'accès : `https://ensemble-api.open-meteo.com/v1/ensemble`.
 
 | Demande (`models=`) | Suffixe renvoyé | Membres |
 |---|---|---|
-| `ecmwf_ifs025` | `_ecmwf_ifs025_ensemble` | contrôle + membres `member01`… |
-| `gfs025` | `_ncep_gefs025` | contrôle + membres `member01`… |
+| `ecmwf_ifs025` | `_ecmwf_ifs025_ensemble` | 51 = contrôle (sans `memberNN`) + `member01`…`member50` ; portée ~14,3 j constatée (doc : 15 j) |
+| `gfs025` | `_ncep_gefs025` | 31 = contrôle + `member01`…`member30` ; portée ~9,8 j constatée (doc : 10 j) |
 
-Les rafales (`wind_gusts_10m`) sont fournies **par membre**. Réponses lourdes (≈ 250 séries pour 3 variables) : ne demander que les variables nécessaires.
-
-**À vérifier encore** : nombre exact de membres par modèle, portée réelle (10 jours ?), poids d'une réponse pour 6 lacs.
+Les rafales (`wind_gusts_10m`) sont fournies **par membre**. Réponses lourdes (246 séries pour 3 variables) : ne demander que les variables nécessaires. Poids pour 6 lacs, 3 variables, 2 modèles : `forecast_days=10` = 1,6 Mo bruts (0,36 Mo en gzip) ; 16 jours = 2,6 Mo (0,5 Mo). Grille 0,25° : les coordonnées sont ramenées à la grille (~25 km), les ensembles donnent une tendance. La doc annonce un pas de 3 h, l'API renvoie une ligne par heure (interpolation non vérifiée).
 
 ## Balises temps réel
 
@@ -49,5 +57,5 @@ OpenWindMap / Pioupiou : API, CORS et conditions d'utilisation **à vérifier** 
 
 ## ntfy
 
-- Envoi : `POST https://ntfy.sh/<canal>` avec le texte du message ; titre, priorité, lien au clic par en-têtes (noms exacts à vérifier sur docs.ntfy.sh).
+- Envoi : `POST https://ntfy.sh/<canal>` avec le texte du message ; titre `X-Title`, priorité `X-Priority` (1 à 5), lien au clic `X-Click` (vérifié sur docs.ntfy.sh le 2026-12-02). Accents dans les en-têtes : UTF-8 accepté par ntfy, mais certaines bibliothèques les perdent (alternative RFC 2047) ; à tester avec Node avant l'étape alertes.
 - Le canal vient de `NTFY_TOPIC` (secret). Il n'apparaît jamais dans le code, les journaux ou `state.json`.
