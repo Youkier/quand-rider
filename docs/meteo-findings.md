@@ -100,9 +100,36 @@ Source : https://docs.github.com/en/actions/reference/workflows-and-actions/even
 - « In a public repository, scheduled workflows are automatically disabled when no repository activity has occurred in 60 days. » Un commit modifiant le `cron` par un utilisateur avec droit d'écriture réactive le workflow. Les commits de `state.json` faits par le workflow comptent-ils comme activité ? **Non vérifié** (à tester, ou prévoir un rappel).
 - **Nouveau** : la page documente une clé `timezone` (nom IANA) à côté de `cron` (`timezone: "America/New_York"`). Avec `timezone: "Europe/Paris"`, plus besoin de convertir hiver/été ni de double cron. Cas des heures sautées au passage à l'heure d'été documenté (avance à l'heure valide suivante) ; passage à l'heure d'hiver non décrit. Aucun essai réel fait : à tester avant de s'y fier.
 
+## 2026-12-02 – Étape 2 : coordonnées des lacs (mises à l'eau)
+
+Méthode : Nominatim (`https://nominatim.openstreetmap.org/search?format=jsonv2&q=...`) et Overpass (`https://overpass-api.de/api/interpreter`, objets `leisure=slipway|marina|sports_centre`, `natural=beach`, `sport=sailing…` autour du lieu), lecture seule, User-Agent générique. Détail par lac dans `site/config/lakes.json`.
+- Aydat : seul résultat = arrêt de bus « Aydat − Base Nautique » 45.6667, 2.9822 (aucune base cartographiée). Cadrage 45.664, 2.985 à ~400 m. Non vérifié.
+- Vichy : cale 46.1277, 3.4154, Club Nautique de Vichy 46.1295, 3.4157. Le cadrage (46.120, 3.418) était vers la plage des Célestins (~900 m au sud).
+- Bort-les-Orgues : cale 45.4197, 2.4850 à la plage des Aubazines ; plage de la Siauve 45.4286, 2.5009 ; fiche Cirkwi du lac 45.4169, 2.4834. Le cadrage (45.442, 2.506) était ~3,5 km plus au nord-est.
+- **Mallet existe** : base de loisirs Garabit-Mallet (presqu'île du Cheylet, 15320 Val d'Arcomie), https://www.basedeloisirs-garabit-mallet.com/ : école de voile (catamaran, funboard, dériveur), paddle, kayak ; ouverte au public 1er juillet–30 août 2026, samedis de voile 2 mai–17 octobre. OSM : base nautique 44.9229, 3.1122, plage de Mallet 44.9109, 3.1162. Le cadrage (44.95, 3.07) était à ~4 km. Le site ne donne aucune règle pour kite ou wingfoil ; aucune source sur les vents de Mallet.
+- Naussac : base nautique 44.7354, 3.8343 (OSM, tags sailing, windsurf, kitesurf, canoë), accord avec le cadrage. Let's Kite (https://lets-kite.com/fr/spots/1180/kitesurf/naussac) donne le spot à 44.7425, 3.8094 et : « Le spot marche par vent de S, SSO, NO » ; N à ESE (dont SE) non praticable ; NE très irrégulier ; niveau d'eau en baisse de mi-été à l'automne.
+- Pareloup : lac étendu avec nombreux accès (cales OSM de part et d'autre). Retenu : cale des Vernhes 44.2075, 2.7751. Blog local https://vvanat.fr/blog/lac-de-pareloup-kitesurf/ : spot kite = plage du Caussanel (entre Pont-de-Salars et Salles-Curan, sans coordonnées), vent de sud / sud-sud-est favorable, NO accélère, clapot au-delà de 25 nœuds, lac propriété d'EDF, réglementation « pas encore renseignée » (avis divergents). Base nautique d'Arvieu 44.2077, 2.7109.
+- Châteaugay : centre de la commune 45.8502, 3.0851 (Nominatim).
+
+## 2026-12-02 – Balises OpenWindMap / Pioupiou (résolu en partie)
+
+Sources : `curl http://api.pioupiou.fr/v1/live/all` ; https://doc-v1.openwindmap.org/ ; `curl https://api.openwindmap.org/v1/live/2011`.
+- `/v1/live/all` renvoie 744 stations (champs `location.latitude/longitude`, `measurements.date`, `wind_speed_avg`, `wind_speed_max`, `wind_heading`, `status.state`). **En-tête `Access-Control-Allow-Origin: *`** : appelable depuis le navigateur. Une station : `/v1/live/<id>`.
+- **L'API v1 d'api.pioupiou.fr est dépréciée** (en-têtes `Deprecation: @1794700800` = 2026-11-14 UTC, `Link: <https://api.openwindmap.org/v1/live/all>; rel="successor-version"`). `https://api.openwindmap.org/v1/live/<id>` répond 200, CORS `*`. À utiliser. Unité du vent des mesures : non lue dans la doc (à vérifier avant tout calcul ; probablement km/h, non vérifié).
+- Licence : https://doc-v1.openwindmap.org/data-licensing (page non lue), attribution demandée dans la réponse : « (c) contributors of the OpenWindMap wind network <https://www.openwindmap.org> ». Limites d'appel : non trouvées.
+- Station par lac (distance à la mise à l'eau retenue, 2026-12-02) : Vichy → « VERNET VICHYPARAPENTE » (id 2011) 4,2 km, active, site de parapente (représentativité inconnue) ; Aydat → Puy-de-Dôme Sud (2209) 11,8 km, au sommet, non représentative ; Bort → Niermont 31 km ; Mallet → Brezons 25 km ; Naussac → Tanargue 23 km ; Pareloup → Déco Brunas 32 km : trop loin, `balise: null`. Autres réseaux (Windy, Météo-France, Winds-up…) non explorés.
+- Lien public d'une station : https://www.openwindmap.org/PP<id> redirige vers https://www.openwindmap.org/windbird-<id> (200).
+
+## 2026-12-02 – Valeurs du profil proposées (à valider)
+
+- Pluie forte : 10 mm/h (Techniques de l'Ingénieur : faible < 2,5, forte > 10 ; extrait de recherche, page non lue). Une échelle espagnole donne 15 mm/h. Open-Meteo : `precipitation` = cumul de l'heure précédente en mm (https://open-meteo.com/en/docs/meteofrance-api).
+- Codes météo d'orage : 95, 96, 97, 99 (tableau WMO de la même page, lu via un résumé automatique ; 96 et 99 seulement pour les modèles avec grêle, AROME/ARPEGE donnent 95 ou 97).
+- Température de l'eau par mois : colonne « Avg » du lac d'Aydat sur https://seatemperature.net/lakes/water-temp-in-lac-daydat (modèle propriétaire, origine non précisée) : 6, 5, 8, 10, 12, 17, 19, 19, 15, 12, 7, 6 °C de janvier à décembre. Estimation, non officielle, appliquée à tous les lacs.
+- Poids de la note (durée 25, vent au centre 25, écart rafales 20, direction stable 10, temps sec 10, temps de route 10) : proposition sans source, à recaler au rodage.
+
 ## À vérifier
 
-- Balises OpenWindMap / Pioupiou : API, CORS, conditions.
+- Balises OpenWindMap : unité du vent (nœuds ? km/h ?), page de licence, limites d'appel.
 - ntfy : limites de débit de ntfy.sh ; accents dans les en-têtes avec `fetch` de Node.
 - GitHub Actions : un commit de `state.json` par le workflow évite-t-il la désactivation à 60 jours ? Comportement réel de `timezone` au changement d'heure.
 - Formule exacte de décompte des appels Open-Meteo pour plusieurs lieux et modèles.

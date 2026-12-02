@@ -22,8 +22,8 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 ## Étape 2 – Configuration (`meteo-integrateur` + Mathieu)
 
-- [ ] `site/config/lakes.json` : 6 lacs, coordonnées, secteurs en degrés, temps de route, liens balise.
-- [ ] `site/config/profile.json` : ailes et plages, tolérance, durée minimale, seuil de probabilité, poids de la note.
+- [x] `site/config/lakes.json` : 6 lacs, coordonnées, secteurs en degrés, temps de route, liens balise (écrit le 2026-12-02 ; balise trouvée seulement pour Vichy).
+- [x] `site/config/profile.json` : ailes et plages, tolérance, durée minimale, seuil de probabilité, poids de la note (valeurs marquées « à valider » : pluie forte, eau, poids de la note).
 - [ ] Coordonnées vérifiées sur une carte (Mallet et Pareloup en priorité) : liste à valider par Mathieu.
 
 ## Étape 3 – `site/src/core.js` et tests (`tech-lead` avant, puis chef de projet ou `dev-web`, puis `testeur-relecteur`)
