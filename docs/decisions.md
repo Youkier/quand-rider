@@ -8,3 +8,4 @@ Une ligne ou deux par décision : date, décision, raison.
 - **2026-12-02** – Risque d'orage avec AROME HD calculé à partir de la CAPE : Open-Meteo ne fournit pas `weather_code` pour ce modèle (constaté par appel). Seuil à fixer à l'étape 1.
 - **2026-12-02** – Cadrage corrigé : AROME HD est mis à jour toutes les 3 h (et non toutes les heures), données disponibles environ 5 h après le run (constaté, `docs/meteo-findings.md`).
 - **2026-12-02** – Données Open-Meteo sous licence CC BY 4.0 : attribution à prévoir dans le pied de page (étape 4).
+- **2026-12-02** – Orage AROME : heure non navigable si CAPE ≥ 1000 J/kg (choix de Mathieu, plutôt que 500 proposé, pour limiter les faux positifs en été). Seuil réglable dans `profile.json`, à recaler au rodage ; ARPEGE utilise en plus `weather_code`.

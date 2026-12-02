@@ -32,7 +32,7 @@ Sorties (constaté 2026-12-02, doc + `https://api.open-meteo.com/data/<modele>/s
 
 Poids pour 6 lacs, 2 modèles, 8 variables + soleil, 5 jours : 79 Ko bruts, 11 Ko en gzip.
 
-Orage AROME : aucune source ne donne un seuil net de CAPE. Règle prudente proposée, **à valider par Mathieu** : `cape` ≥ 500 J/kg → orage possible, heure non navigable (voir `docs/meteo-findings.md`). `cape` `null` → heure indisponible.
+Orage AROME : aucune source ne donne un seuil net de CAPE. Seuil retenu par Mathieu (2026-12-02) : `cape` ≥ 1000 J/kg → orage possible, heure non navigable ; réglable dans `profile.json`, à recaler au rodage (voir `docs/meteo-findings.md`). `cape` `null` → heure indisponible. ARPEGE : `weather_code` orage en plus du même seuil.
 
 **À vérifier encore** : comportement en heure d'été.
 

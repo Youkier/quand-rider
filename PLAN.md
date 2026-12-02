@@ -13,7 +13,7 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 - [x] Noms des modèles AROME HD, ARPEGE Europe, ensembles ECMWF et GFS (2026-12-02).
 - [x] Portée AROME HD (~2,5 j) et ARPEGE (~4,5 j) constatée par appel (2026-12-02).
 - [x] Portée et nombre de membres des ensembles ; poids d'une réponse pour 6 lacs (2026-12-02).
-- [x] Indicateur d'orage pour AROME : sources trouvées, aucun seuil net ; règle prudente CAPE ≥ 500 J/kg **à valider par Mathieu**.
+- [x] Indicateur d'orage pour AROME : aucun seuil net dans les sources ; seuil CAPE ≥ 1000 J/kg retenu par Mathieu (2026-12-02), réglable.
 - [x] Fréquence des sorties AROME HD : toutes les 3 h (cadrage corrigé).
 - [x] Quota Open-Meteo : chiffres et conditions officielles (formule de décompte multi-lieux non publiée).
 - [x] Corriger `docs/cadrage.md` si besoin (ligne « Décider » : mise à jour toutes les 3 h).
