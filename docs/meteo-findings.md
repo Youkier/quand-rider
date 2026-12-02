@@ -127,6 +127,25 @@ Sources : `curl http://api.pioupiou.fr/v1/live/all` ; https://doc-v1.openwindmap
 - Température de l'eau par mois : colonne « Avg » du lac d'Aydat sur https://seatemperature.net/lakes/water-temp-in-lac-daydat (modèle propriétaire, origine non précisée) : 6, 5, 8, 10, 12, 17, 19, 19, 15, 12, 7, 6 °C de janvier à décembre. Estimation, non officielle, appliquée à tous les lacs.
 - Poids de la note (durée 25, vent au centre 25, écart rafales 20, direction stable 10, temps sec 10, temps de route 10) : proposition sans source, à recaler au rodage.
 
+## 2026-12-02 – Température de l'eau (recherche courte, sujet en attente)
+
+Résultat : **aucune source gratuite exploitable trouvée** pour la température de l'eau des six lacs. La colonne « Avg » de seatemperature.net (estimation mensuelle) reste la seule valeur disponible.
+
+**1. Hub'eau « Température des cours d'eau »** (https://hubeau.eaufrance.fr/page/api-temperature-continu, lue ; appels `.../api/v1/temperature/station?latitude=…&longitude=…&distance=40` et `.../temperature/chronique?code_station=…&sort=desc&size=1`, 2026-12-02)
+- Cours d'eau uniquement (la page ne cite aucun plan d'eau). 873 stations au total, 53,7 millions de mesures. CORS : `Access-Control-Allow-Origin: *`. Mesure : capteurs automatiques, pas de temps variable (de la minute à quelques heures). Délai de mise à jour : la page se contredit (« trimestriel » et « synchronisé en temps réel depuis 2022 »), non tranché. CGU et licence : non lues (la page renvoie vers les CGU sans les reproduire). Limite : 20 000 enregistrements par requête, URL ≤ 2 083 caractères.
+- Stations les plus proches de la mise à l'eau (distance à vol d'oiseau) et date de leur dernière mesure :
+  - Aydat : Couze Chambon à Chambon-sur-Lac 14,4 km (2025-08-05) ; Couze Pavin 15,1 km (2014) ; Sioule à Mazaye 16,2 km (2025-08-05).
+  - Vichy : Jolan à Cusset 5,9 km (2017-12-21) ; Besbre 20,1 km (2020) ; Bouble 20,9 km (2016). Aucune station sur l'Allier dans 40 km autour de Vichy : le Jolan est un petit affluent, non représentatif.
+  - Bort : Sumène 20,0 km (2026-02-03) ; Tarentaine 21,2 km (2025-08-05) ; Rhue 24,9 km (2018).
+  - Mallet : ruisseau de la Roche 10,4 km (2020) ; Épie 15,3 km (2021) ; Alagnon 25,5 km (2017).
+  - Naussac : Chapeauroux à Pierrefiche 8,2 km (2026-09-16) ; Liauron 9,3 km (2026-05-04) ; Loire à Goudet 18,7 km (2026-07-23). Rivières de montagne, pas la retenue.
+  - Pareloup : Viaur à Ségur 11,1 km (2025-06-25) ; Tarn 19,5 km (2025-10-30) ; Aveyron 19,9 km (2025-06-25).
+- Aucune station n'est dans un lac, aucune n'a de mesure datant de moins de deux mois (la plus récente : 2026-09-16, soit 2,5 mois). Une rivière (courant, ombre, altitude, débit) ne représente pas un lac ou une retenue en surface. Inutilisable.
+
+**2. Eaux de baignade** : aucune API Hub'eau de ce type trouvée (la liste Hub'eau cite « Surveillance des eaux littorales », contenu non lu). Le jeu data.gouv.fr « Qualité des eaux de baignade » (https://www.data.gouv.fr/datasets/qualit-des-eaux-de-baignade/) est archivé, ne contient qu'un PDF de 246 octets, sans mention de température, licence non précisée. Le site baignades.sante.gouv.fr n'a pas été consulté. Saison de contrôle, publication éventuelle de la température et fréquence : non vérifiées (aucune source lue), donc aucune source utilisable.
+
+**3. Copernicus** : produit « Lake Surface Water Temperature 2016-présent, 1 km, tous les 10 jours, quasi temps réel » du service Global Land (https://land.copernicus.eu/api/en/products/temperature-and-reflectance/lake-surface-water-temperature-near-real-time-v1-0-1km). Couverture : ~1 000 lacs mondiaux, liste non consultée donc présence des six lacs non vérifiée (de petits lacs comme Aydat ou une gorge étroite comme Bort sont improbables à 1 km). Inscription et délai : non vérifiés. Une valeur par décade, trop lente et trop grossière pour une aide à la décision quotidienne. Le jeu du Climate Data Store a environ 6 mois de retard. Non retenu.
+
 ## À vérifier
 
 - Balises OpenWindMap : unité du vent (nœuds ? km/h ?), page de licence, limites d'appel.
