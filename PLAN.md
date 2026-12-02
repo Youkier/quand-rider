@@ -28,8 +28,9 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 ## Étape 3 – `site/src/core.js` et tests (`tech-lead` avant, puis chef de projet ou `dev-web`, puis `testeur-relecteur`)
 
-- [ ] Heures navigables, créneaux, aile, note, probabilité d'ensemble, statuts, recommandation.
-- [ ] Tous les cas de la skill `calcul-creneaux` en tests, sur des données enregistrées (`tests/fixtures/`).
+- [x] Heures navigables, créneaux, aile, note, probabilité d'ensemble, statuts, recommandation (`site/src/core.js`, 2026-12-02).
+- [x] Tous les cas de la skill `calcul-creneaux` en tests sur données construites (`tests/aide.mjs`).
+- [ ] Fixtures réelles Open-Meteo (`tools/enregistrer-fixtures.mjs`, 2 lacs, 3 jours, 5 membres, < 100 Ko, date et URL dans le fichier) ; à faire avec `openmeteo.js`.
 
 **Critère** : `node --test "tests/**/*.test.mjs"` passe ; aucun seuil en dur.
 

@@ -10,7 +10,7 @@ Tout ce qui est écrit ici a été vérifié ; les détails, sources et dates so
 ## Règles
 
 - API gratuite, sans clé, appelable depuis le navigateur. Usage non commercial, quota quotidien : une requête groupée par modèle pour tous les lacs, réponses en cache.
-- Paramètres communs : `wind_speed_unit=kn`, `timezone=Europe/Paris`.
+- Paramètres communs : `wind_speed_unit=kn`, `timeformat=unixtime` (horodatages en secondes UTC, convertis en ms par `openmeteo.js`). **Ne pas utiliser `timezone=Europe/Paris`** : Open-Meteo applique un seul décalage à toute la réponse (mesuré : coucher du 20/10 donné à 17:53 au lieu de 18:53 en heure d'été). L'heure et le jour de Paris sont calculés dans `core.js` par `Intl` (`jourLocal`, `heureLocale`). Lever et coucher (`daily`) : le comportement de `timeformat=unixtime` avec `daily` reste à vérifier par appel avant d'écrire `openmeteo.js`.
 - Plusieurs lieux dans un appel : `latitude=45.664,46.120&longitude=2.985,3.418` → la réponse est un tableau, un élément par lieu, dans le même ordre.
 - Une valeur `null` dans une série = indisponible pour cette heure (par exemple au-delà de la portée d'un modèle).
 

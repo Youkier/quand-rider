@@ -1,8 +1,7 @@
 {
   "version": 1,
   "unites": {
-    "angles": "degrés, d'où vient le vent, sens horaire ; un secteur [debut, fin] peut passer par 0 (ex. 337.5 → 22.5)",
-    "temps_route_min": "minutes de route depuis le lieu de départ du profil (approximatif)"
+    "angles": "degrés, d'où vient le vent, sens horaire ; un secteur [debut, fin] peut passer par 0 (ex. 337.5 → 22.5)"
   },
   "lacs": [
     {
@@ -17,11 +16,17 @@
         "source": "https://nominatim.openstreetmap.org/search?format=jsonv2&q=Base+nautique+Aydat (2026-12-02)",
         "note": "Aucune base nautique ni mise à l'eau cartographiée trouvée ; point = arrêt de bus nommé « Base Nautique », ~400 m de la valeur du cadrage (45.664, 2.985). À vérifier sur la carte."
       },
-      "temps_route_min": 40,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "SO", "debut": 202.5, "fin": 247.5, "niveau": "principal" },
-        { "nom": "NE", "debut": 22.5, "fin": 67.5, "niveau": "principal" }
+        {
+          "nom": "SO",
+          "debut": 202.5,
+          "fin": 247.5
+        },
+        {
+          "nom": "NE",
+          "debut": 22.5,
+          "fin": 67.5
+        }
       ],
       "secteurs_source": "Choix de Mathieu (2026-12-02) : SO et NE ; N et S retirés.",
       "notes": "Petit (~65 ha), boisé, rafaleux. École de voile sur place (wing).",
@@ -43,11 +48,17 @@
         "source": "Overpass/OpenStreetMap : way leisure=slipway 46.1276517, 3.4154105 ; Club Nautique de Vichy 46.129466, 3.415701 ; Port de la Rotonde 46.1289, 3.4155 (2026-12-02)",
         "note": "Le cadrage (46.120, 3.418) tombe vers la plage des Célestins, ~900 m plus au sud."
       },
-      "temps_route_min": 60,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "NNE", "debut": 11.25, "fin": 33.75, "niveau": "principal" },
-        { "nom": "SSO", "debut": 191.25, "fin": 213.75, "niveau": "principal" }
+        {
+          "nom": "NNE",
+          "debut": 11.25,
+          "fin": 33.75
+        },
+        {
+          "nom": "SSO",
+          "debut": 191.25,
+          "fin": 213.75
+        }
       ],
       "secteurs_source": "cadrage (axe nord-sud), NNE et SSO lus comme secteurs de 22,5° (rose à 16 points) ; la tolérance de ±22,5° les élargit. Non modifié.",
       "notes": "~300 m de large. Vent plutôt l'hiver, souvent en rafales.",
@@ -71,18 +82,24 @@
       "nom": "Bort-les-Orgues",
       "coordonnees": {
         "lat": 45.4197,
-        "lon": 2.4850,
+        "lon": 2.485,
         "type": "cale de mise à l'eau (slipway) à la plage des Aubazines (OpenStreetMap)",
         "verifiees": true,
         "validees_par_mathieu": true,
         "source": "Overpass/OpenStreetMap : node leisure=slipway 45.4197053, 2.4850343 ; Plages des Aubazines 45.4198, 2.4838 ; fiche Cirkwi du lac 45.4169, 2.4834 (https://www.cirkwi.com/fr/point-interet/2626686-retenue-du-barrage-de-bort-les-orgues) (2026-12-02)",
         "note": "Le cadrage (45.442, 2.506) est ~3,5 km plus au nord-est, vers le milieu du lac. Autre accès : plage de la Siauve (rive cantalienne) 45.4286, 2.5009. Le club nautique des Aubazines sert de point d'accueil (source : résultat de recherche, fiche non lue)."
       },
-      "temps_route_min": 85,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "SSO", "debut": 191.25, "fin": 213.75, "niveau": "principal" },
-        { "nom": "NNE", "debut": 11.25, "fin": 33.75, "niveau": "principal" }
+        {
+          "nom": "SSO",
+          "debut": 191.25,
+          "fin": 213.75
+        },
+        {
+          "nom": "NNE",
+          "debut": 11.25,
+          "fin": 33.75
+        }
       ],
       "secteurs_source": "cadrage (gorge nord-sud), SSO et NNE lus comme secteurs de 22,5°. Non modifié.",
       "notes": "Gorge nord-sud, lac de 21 km. Navigation encadrée par arrêté préfectoral n° 2015-1040 (texte non lu : règles pour le wingfoil à vérifier).",
@@ -105,10 +122,12 @@
         "source": "Overpass/OpenStreetMap : node 44.9228811, 3.1121738 (« Base Nautique », sport=sailing) ; Plage de Mallet 44.9108531, 3.1161994 ; site de la base https://www.basedeloisirs-garabit-mallet.com/ (adresse : presqu'île du Cheylet, 15320 Val d'Arcomie) (2026-12-02)",
         "note": "Le lieu existe et l'on y navigue : école de voile (catamaran, funboard, dériveur) ; baignade surveillée juillet-août. Le cadrage (44.95, 3.07) était à ~4 km de la base. Autre point : base nautique de Garabit (motonautique) 44.9734, 3.1618, plus au nord."
       },
-      "temps_route_min": 90,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "principal" }
+        {
+          "nom": "S",
+          "debut": 157.5,
+          "fin": 202.5
+        }
       ],
       "secteurs_source": "cadrage, « non vérifié par source » : aucune source trouvée sur les vents de Mallet. À confirmer au rodage ou auprès de la base.",
       "notes": "Base ouverte au public du 1er juillet au 30 août 2026 ; samedis de voile du 2 mai au 17 octobre (site de la base). Règles pour le wingfoil non trouvées : à demander à la base (baseloisirsmallet@gmail.com, 06 98 45 51 48 d'après son site). Navigation hors saison : non documentée.",
@@ -130,11 +149,17 @@
         "source": "Overpass/OpenStreetMap : node 44.7354307, 3.8342597 ; cale 44.7354, 3.8331 ; Nominatim https://nominatim.openstreetmap.org/search?q=base+nautique+Naussac (2026-12-02)",
         "note": "Concorde avec le cadrage (44.736, 3.835). Autre point : spot de kite « Mas d'Armand » (OSM) 44.7310, 3.8285, et position du spot sur Let's Kite 44.7425, 3.8094."
       },
-      "temps_route_min": 135,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "principal" },
-        { "nom": "N", "debut": 337.5, "fin": 22.5, "niveau": "principal" }
+        {
+          "nom": "S",
+          "debut": 157.5,
+          "fin": 202.5
+        },
+        {
+          "nom": "N",
+          "debut": 337.5,
+          "fin": 22.5
+        }
       ],
       "secteurs_source": "Choix de Mathieu (2026-12-02) : S et N. Let's Kite cite S, SSO, NO ; le cadrage note le N pur irrégulier sous 20 nœuds et le NE à éviter.",
       "notes": "S fréquent mais rafaleux ; NO rare mais régulier. Éviter NE (très irrégulier ; N à ESE « non praticable » selon Let's Kite). Niveau d'eau en baisse de mi-été à l'automne. Règles du plan d'eau : demander à la base nautique.",
@@ -156,11 +181,17 @@
         "source": "Overpass/OpenStreetMap : node leisure=slipway 44.2075002, 2.7751142 ; Plage des Vernhes II 44.2079, 2.7753 (Nominatim) (2026-12-02)",
         "note": "Lac de ~1 260 ha avec de nombreux accès : le choix du point n'est pas établi. Le cadrage (44.20, 2.77) est proche. Le seul spot de kite cité (plage du Caussanel, entre Pont-de-Salars et Salles-Curan) n'a pas de coordonnées trouvées. Autre base : base nautique d'Arvieu 44.2077, 2.7109 (rive ouest, ~5 km)."
       },
-      "temps_route_min": 180,
-      "temps_route_approx": false,
       "secteurs": [
-        { "nom": "SE", "debut": 112.5, "fin": 157.5, "niveau": "principal" },
-        { "nom": "NO", "debut": 292.5, "fin": 337.5, "niveau": "principal" }
+        {
+          "nom": "SE",
+          "debut": 112.5,
+          "fin": 157.5
+        },
+        {
+          "nom": "NO",
+          "debut": 292.5,
+          "fin": 337.5
+        }
       ],
       "secteurs_source": "cadrage (non modifié). Un blog local cite le vent de sud / sud-sud-est comme favorable et le NO comme accélérant : compatible avec SE élargi de la tolérance (jusqu'à 180°).",
       "notes": "Lac appartenant à EDF ; règles pour le kite/wing non confirmées (« pas de restriction » selon un témoignage, doute pour l'été selon le club de voile). À vérifier auprès de la mairie ou de la base.",

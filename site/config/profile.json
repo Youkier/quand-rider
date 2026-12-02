@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "fuseau": "Europe/Paris",
   "profil": {
     "nom": "Profil v1",
     "poids_kg": 90,
@@ -13,14 +14,30 @@
     "lon": 3.0851,
     "source": "https://nominatim.openstreetmap.org/search?q=Chateaugay+63119 : centre administratif de la commune (2026-12-02)"
   },
+  "temps_route_min": {
+    "aydat": 40,
+    "vichy": 60,
+    "bort": 85,
+    "mallet": 90,
+    "naussac": 135,
+    "pareloup": 180
+  },
   "ailes": [
-    { "id": "7m", "taille_m2": 7, "vent_min_nd": 12, "vent_max_nd": 18 },
-    { "id": "5m", "taille_m2": 5, "vent_min_nd": 18, "vent_max_nd": 25 }
+    {
+      "id": "7m",
+      "taille_m2": 7,
+      "vent_min_nd": 12,
+      "vent_max_nd": 18
+    },
+    {
+      "id": "5m",
+      "taille_m2": 5,
+      "vent_min_nd": 18,
+      "vent_max_nd": 25
+    }
   ],
-  "ailes_note": "Frontière à 18 nd : 7 m si moyen < 18, 5 m si ≥ 18 (à confirmer au rodage).",
+  "ailes_regle": "plus_petite_couvrante",
   "vent": {
-    "moyen_min_nd": 12,
-    "moyen_max_nd": 25,
     "ecart_rafales_rafaleux_nd": 10
   },
   "direction": {
@@ -31,12 +48,18 @@
   },
   "statuts": {
     "seuil_probabilite_possible_pct": 40,
-    "balise_tolerance_go_nd": 3
+    "balise_tolerance_go_nd": 3,
+    "membres_valides_min_pct": 50
   },
   "orage": {
     "cape_seuil_j_kg": 1000,
     "cape_source": "décision de Mathieu 2026-12-02 (docs/decisions.md) ; à recaler au rodage",
-    "codes_meteo_orage": [95, 96, 97, 99],
+    "codes_meteo_orage": [
+      95,
+      96,
+      97,
+      99
+    ],
     "codes_meteo_source": "https://open-meteo.com/en/docs/meteofrance-api, tableau WMO (lu le 2026-12-02 ; le code 97 est lu via un résumé automatique de la page)"
   },
   "pluie": {
@@ -47,8 +70,18 @@
   },
   "eau": {
     "temperature_defaut_c_par_mois": {
-      "1": 6, "2": 5, "3": 8, "4": 10, "5": 12, "6": 17,
-      "7": 19, "8": 19, "9": 15, "10": 12, "11": 7, "12": 6
+      "1": 6,
+      "2": 5,
+      "3": 8,
+      "4": 10,
+      "5": 12,
+      "6": 17,
+      "7": 19,
+      "8": 19,
+      "9": 15,
+      "10": 12,
+      "11": 7,
+      "12": 6
     },
     "statut": "estimation à valider, la même pour tous les lacs",
     "source": "https://seatemperature.net/lakes/water-temp-in-lac-daydat, colonne « Avg » du lac d'Aydat (modèle propriétaire, origine des données non précisée), lu le 2026-12-02. Les lacs plus bas (Vichy, Bort) sont probablement plus chauds l'été, les plus hauts (Naussac, Pareloup) comparables ; un relevé saisi dans les réglages remplace la valeur."
@@ -63,10 +96,17 @@
       "temps_sec": 10,
       "temps_route": 10
     },
-    "total_attendu": 100
+    "references": {
+      "duree_pleine_h": 4,
+      "ecart_rafales_nul_nd": 10,
+      "ecart_direction_max_deg": 45,
+      "pluie_seche_mm": 0.2,
+      "route_max_min": 180
+    }
   },
   "previsions": {
     "ensemble_portee_jours": 10,
+    "deterministe_jusqu_a_j": 2,
     "probabilite_note": "Ensembles ECMWF (≈14 j) et GFS (≈10 j), voir docs/meteo-findings.md"
   },
   "unites": {
