@@ -54,7 +54,7 @@
     "source": "https://seatemperature.net/lakes/water-temp-in-lac-daydat, colonne « Avg » du lac d'Aydat (modèle propriétaire, origine des données non précisée), lu le 2026-12-02. Les lacs plus bas (Vichy, Bort) sont probablement plus chauds l'été, les plus hauts (Naussac, Pareloup) comparables ; un relevé saisi dans les réglages remplace la valeur."
   },
   "note_qualite": {
-    "statut": "proposition à valider par Mathieu, à recaler au rodage",
+    "statut": "validé par Mathieu le 2026-12-02, à recaler au rodage",
     "poids": {
       "duree": 25,
       "vent_centre_plage": 25,

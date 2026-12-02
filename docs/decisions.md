@@ -11,3 +11,4 @@ Une ligne ou deux par décision : date, décision, raison.
 - **2026-12-02** – Orage AROME : heure non navigable si CAPE ≥ 1000 J/kg (choix de Mathieu, plutôt que 500 proposé, pour limiter les faux positifs en été). Seuil réglable dans `profile.json`, à recaler au rodage ; ARPEGE utilise en plus `weather_code`.
 - **2026-12-02** – Balises : l'API `api.pioupiou.fr/v1` est dépréciée (en-tête `Deprecation`), utiliser `api.openwindmap.org/v1`. Seul Vichy a une balise à moins de 11 km ; les autres lacs restent sans balise (`null`).
 - **2026-12-02** – Lacs validés par Mathieu : points de mise à l'eau des 6 lacs ; vents Aydat SO et NE, Naussac S et N (au lieu de S/SSO et NO), autres inchangés ; temps de route acceptés.
+- **2026-12-02** – Temps de route donnés par Mathieu (Aydat 40 min, Vichy 1 h, Bort 1 h 25, Mallet 1 h 30, Naussac 2 h 15, Pareloup 3 h). Poids de la note validés (durée 25, vent centré 25, rafales 20, direction 10, sec 10, route 10).

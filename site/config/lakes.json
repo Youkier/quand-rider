@@ -18,7 +18,7 @@
         "note": "Aucune base nautique ni mise à l'eau cartographiée trouvée ; point = arrêt de bus nommé « Base Nautique », ~400 m de la valeur du cadrage (45.664, 2.985). À vérifier sur la carte."
       },
       "temps_route_min": 40,
-      "temps_route_approx": true,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "SO", "debut": 202.5, "fin": 247.5, "niveau": "principal" },
         { "nom": "NE", "debut": 22.5, "fin": 67.5, "niveau": "principal" }
@@ -43,8 +43,8 @@
         "source": "Overpass/OpenStreetMap : way leisure=slipway 46.1276517, 3.4154105 ; Club Nautique de Vichy 46.129466, 3.415701 ; Port de la Rotonde 46.1289, 3.4155 (2026-12-02)",
         "note": "Le cadrage (46.120, 3.418) tombe vers la plage des Célestins, ~900 m plus au sud."
       },
-      "temps_route_min": 40,
-      "temps_route_approx": true,
+      "temps_route_min": 60,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "NNE", "debut": 11.25, "fin": 33.75, "niveau": "principal" },
         { "nom": "SSO", "debut": 191.25, "fin": 213.75, "niveau": "principal" }
@@ -78,8 +78,8 @@
         "source": "Overpass/OpenStreetMap : node leisure=slipway 45.4197053, 2.4850343 ; Plages des Aubazines 45.4198, 2.4838 ; fiche Cirkwi du lac 45.4169, 2.4834 (https://www.cirkwi.com/fr/point-interet/2626686-retenue-du-barrage-de-bort-les-orgues) (2026-12-02)",
         "note": "Le cadrage (45.442, 2.506) est ~3,5 km plus au nord-est, vers le milieu du lac. Autre accès : plage de la Siauve (rive cantalienne) 45.4286, 2.5009. Le club nautique des Aubazines sert de point d'accueil (source : résultat de recherche, fiche non lue)."
       },
-      "temps_route_min": 80,
-      "temps_route_approx": true,
+      "temps_route_min": 85,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "SSO", "debut": 191.25, "fin": 213.75, "niveau": "principal" },
         { "nom": "NNE", "debut": 11.25, "fin": 33.75, "niveau": "principal" }
@@ -105,8 +105,8 @@
         "source": "Overpass/OpenStreetMap : node 44.9228811, 3.1121738 (« Base Nautique », sport=sailing) ; Plage de Mallet 44.9108531, 3.1161994 ; site de la base https://www.basedeloisirs-garabit-mallet.com/ (adresse : presqu'île du Cheylet, 15320 Val d'Arcomie) (2026-12-02)",
         "note": "Le lieu existe et l'on y navigue : école de voile (catamaran, funboard, dériveur) ; baignade surveillée juillet-août. Le cadrage (44.95, 3.07) était à ~4 km de la base. Autre point : base nautique de Garabit (motonautique) 44.9734, 3.1618, plus au nord."
       },
-      "temps_route_min": 98,
-      "temps_route_approx": true,
+      "temps_route_min": 90,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "principal" }
       ],
@@ -130,8 +130,8 @@
         "source": "Overpass/OpenStreetMap : node 44.7354307, 3.8342597 ; cale 44.7354, 3.8331 ; Nominatim https://nominatim.openstreetmap.org/search?q=base+nautique+Naussac (2026-12-02)",
         "note": "Concorde avec le cadrage (44.736, 3.835). Autre point : spot de kite « Mas d'Armand » (OSM) 44.7310, 3.8285, et position du spot sur Let's Kite 44.7425, 3.8094."
       },
-      "temps_route_min": 120,
-      "temps_route_approx": true,
+      "temps_route_min": 135,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "S", "debut": 157.5, "fin": 202.5, "niveau": "principal" },
         { "nom": "N", "debut": 337.5, "fin": 22.5, "niveau": "principal" }
@@ -156,8 +156,8 @@
         "source": "Overpass/OpenStreetMap : node leisure=slipway 44.2075002, 2.7751142 ; Plage des Vernhes II 44.2079, 2.7753 (Nominatim) (2026-12-02)",
         "note": "Lac de ~1 260 ha avec de nombreux accès : le choix du point n'est pas établi. Le cadrage (44.20, 2.77) est proche. Le seul spot de kite cité (plage du Caussanel, entre Pont-de-Salars et Salles-Curan) n'a pas de coordonnées trouvées. Autre base : base nautique d'Arvieu 44.2077, 2.7109 (rive ouest, ~5 km)."
       },
-      "temps_route_min": 150,
-      "temps_route_approx": true,
+      "temps_route_min": 180,
+      "temps_route_approx": false,
       "secteurs": [
         { "nom": "SE", "debut": 112.5, "fin": 157.5, "niveau": "principal" },
         { "nom": "NO", "debut": 292.5, "fin": 337.5, "niveau": "principal" }
