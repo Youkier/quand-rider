@@ -172,6 +172,44 @@ Appels en lecture (api.open-meteo.com/v1/meteofrance, ensemble-api.open-meteo.co
 - `forecast_days` : un jour de plus que nécessaire, la réponse étant en UTC (un appel juste après minuit à Paris commence encore la veille).
 - Fixtures : 2 lacs, 3 jours, ensembles tronqués à 5 membres par modèle (contrôle + member01..04) ; 751 à 30 278 octets par fichier.
 
+## 2026-12-03 – Tendances multi-modèles : portée des déterministes, Previous Runs, coût
+
+Appels réels (point Aydat 45.6667/2.9822 de `lakes.json`, `wind_speed_unit=kn`, `timeformat=unixtime`, `forecast_days=16`, vers 7 h UTC le 2026-12-03 ; script de mesure dans le dossier temporaire, rien dans le dépôt). Portée = dernière valeur non nulle de `wind_speed_10m`, comptée depuis l'appel. Docs : pages par fournisseur de https://open-meteo.com/en/docs (dwd-api, ecmwf-api, gfs-api, gem-api, ukmo-api, meteofrance-api, previous-runs-api), lues le 2026-12-03. Attention : le tableau de la page générale `/en/docs` ne donne que des fourchettes par fournisseur, inutilisables ; utiliser les pages par fournisseur.
+
+| `models=` | Résolution (doc) | Portée constatée (appel) | Doc | Previous Runs (appel) |
+|---|---|---|---|---|
+| `meteofrance_arome_france_hd` | 0,01° (~1,5 km) | jusqu'au 2026-12-05 18 h UTC, ~1,9 j (`meta.json` : fin 19 h UTC) | 2 j | day1 seulement (day2 vide) |
+| `icon_d2` | 2,1 km | ~1,9 j | 48 h | non testé |
+| `meteofrance_arpege_europe` | 0,1° (~11 km) | ~3,9 j (2026-12-07 18 h UTC) | 4 j | day1 à day3 (day4+ vide) |
+| `meteofrance_arpege_world` | 0,25° (~25 km) | ~3,9 j, mêmes valeurs de fin | 4 j | non testé |
+| `icon_eu` | 6,5 km, horaire puis 3 h après 78 h | ~4,7 j (12-08 12 h UTC) | 5 j | day1 à day4 (day5+ vide) |
+| `icon_global` | 13 km, horaire puis 3 h après 78 h | ~7,2 j (12-11 00 h UTC) | 7,5 j | day1 à day6 (day7 vide) |
+| `ukmo_global_deterministic_10km` | 0,09° (~10 km) | ~6,7 j (12-10 12 h UTC) | 7 j | non testé |
+| `gem_global` | 0,15° (~15 km), 3 h interpolé en 1 h | ~9,7 j (12-13 12 h UTC) | 10 j | non testé |
+| `ecmwf_ifs025` | 0,25°, 3 h puis 6 h après 144 h | ~14,3 j | 15 j | day1 à day7 |
+| `ecmwf_ifs` (HRES 9 km) | 9 km (O1280), horaire 90 h, 3 h, 6 h après 144 h | ~14,7 j | 15 j | non testé |
+| `ecmwf_aifs025_single` | 0,25°, 6 h | ~14,9 j | 15 j | non testé |
+| `gfs_seamless` / `gfs013` | 0,11° (~13 km), horaire puis 3 h après 120 h | ~15,1 j | 16 j | `gfs_seamless` : day1 à day7 |
+
+- **Question clé : déterministes à J+9 ou plus** : `gem_global` (~9,7 j), `ecmwf_ifs025`, `ecmwf_ifs` (HRES 9 km), `ecmwf_aifs025_single`, `gfs_seamless` (~15 j). Aucun modèle européen régional (AROME, ARPEGE, ICON-EU) n'y arrive ; ICON global et UKMO s'arrêtent à ~7 j. Les `*_seamless` de KNMI, DMI et MET Norway renvoient la même fin que ECMWF (~14,7 j) : ce sont des raccordements, pas des modèles propres (non vérifié pour chacun). `gfs025` répond sans erreur mais **que des `null`** pour le vent (c'est le jeu de variables de pression) : utiliser `gfs_seamless` ou `gfs013`. Il n'existe pas de `meteofrance_arpege_world` dans `/data/.../meta.json` (404) alors que le nom est accepté par l'API.
+- **Les ensembles déjà utilisés restent distincts** : ECMWF et GFS déterministes ci-dessus sont les « contrôles » à grille grossière, sans dispersion.
+- **« WRF 9 km »** : `models=wrf` et `models=wrf9km` sont refusés (« Cannot initialize MultiDomains from invalid String value »), et aucun WRF n'est dans la liste de modèles de la page Previous Runs. WRF est un modèle diffusé sous forme de cartes par Meteociel (WRF-NMM Europe 0,1° ~10 km, WRF-ARW 0,08°, générés par le site lui-même, https://www.meteociel.fr/modeles/wrfarw.php?map=10) ; la recherche web n'a trouvé **aucune API documentée**, seulement un jeu data.gouv.fr d'Infoclimat (WRF-NMM 5 km France, licence « non spécifiée », https://data.gouv.fr/en/datasets/modelisation-numerique-pour-la-prevision-meteorologique-wrf-nmm). Conclusion : rien de légal et documenté à intégrer ; ne pas scraper. Non vérifié : conditions d'usage de Meteociel et d'Infoclimat.
+- **Résolution AROME HD** : doc Open-Meteo « 0.01° (~1.5 km) », 2 jours, mise à jour toutes les 3 h (https://open-meteo.com/en/docs/meteofrance-api). Le « 1,3 km » vient de Météo-France (non vérifié ici, la doc Open-Meteo ne le dit pas). Portée réelle de ce matin : fin au 2026-12-05 18 h UTC (les anciens constats donnaient ~2,5 j le soir : la portée varie avec le run).
+
+**Previous Runs API** (https://previous-runs-api.open-meteo.com/v1/forecast, doc https://open-meteo.com/en/docs/previous-runs-api)
+- Doc : « supports the same models as the Weather Forecast API » ; variables avec décalages `_previous_day1` à `_previous_day7` (day0 = run courant) ; « Most models are archived from January 2024 » ; pour les modèles à court horizon seuls les décalages dans l'horizon sont remplis. La page ne cite pas rafales ni CAPE.
+- Constaté (appels) : `wind_speed_10m`, `wind_gusts_10m`, `wind_direction_10m` et `cape` sont fournis en `_previous_dayN` pour AROME HD et ARPEGE Europe ; `weather_code_previous_day1` AROME = vide (comme `weather_code` AROME). Rafales `previous_day1` ECMWF IFS 0,25° = vides, CAPE `previous_day1` ECMWF = vide (les rafales du run courant existent) : **pas de rafales d'archive pour ECMWF**.
+- Sens de `_previous_dayN` : la prévision faite N jours avant l'heure visée. **Maximum 7 jours d'avance** : on ne peut pas retrouver ce que disaient les modèles à J-10, ni J-9 ou J-8. Seuls ECMWF IFS 0,25° et GFS atteignent day7 (ICON global jusqu'à day6, ICON-EU day4, ARPEGE day3, AROME day1).
+- Profondeur dans le passé (appel d'un seul jour, `start_date`) : ICON-EU et ICON global rempli au 2024-02-01 ; GFS au 2024-02-01 ; ECMWF IFS 0,25° vide au 2024-02-01 mais rempli au 2025-02-01 ; **AROME HD et ARPEGE Europe rempli seulement depuis août 2026** (2026-07-01 : vent vide, CAPE rempli ; 2026-08-15 : tout rempli) → environ 4 mois d'archive, cohérent avec la fenêtre du constat du 2026-12-02. `past_days=92` et `past_days=400` acceptés (200).
+- **Plusieurs lacs et plusieurs modèles dans un appel : oui** (6 lacs, 4 modèles, réponse en tableau de 6 éléments, séries suffixées `_previous_day1_<modele>`). Le suffixe vient après le décalage.
+- Conséquence : l'API peut remplacer le stockage de l'historique de nos propres prévisions pour des échéances jusqu'à 7 jours, à condition d'utiliser ECMWF et GFS (ou ICON) ; l'historique AROME à J-2 n'existe pas (day1 seul), donc l'évolution à J-2 d'AROME doit être stockée par nous si on la veut.
+
+**Coût (en-tête `X-RateLimit-Cost`, présent ; appels de 7 h UTC, 6 lacs de `lakes.json`, 3 variables vent/rafales/direction)**
+- 4 modèles (AROME HD, ARPEGE Europe, ICON-EU, ECMWF IFS 0,25°), `forecast_days=10`, **sans** previous : coût 7,2 (99 Ko bruts), identique sur `api.open-meteo.com` et `previous-runs-api`.
+- Même requête avec `previous_day1..5` (18 variables) : **43,2** (534 Ko) ; avec en plus `past_days=7` : **52,5** (860 Ko). Vent seul (`wind_speed_10m` + 5 décalages) : 14,4 (189 Ko).
+- Références : 1 lac, 1 modèle, 10 j, 1 variable = 1,0 ; 6 lacs, 1 modèle, 3 variables = 6,0. Le coût croît avec lieux × variables × modèles, mais pas strictement (7,2 pour 4 modèles contre 6,0 pour 1). `past_days=400` pour 1 lac, 1 variable : 2,86 ; `past_days=92` : 1,0.
+- Ordre de grandeur : ~43 par rafraîchissement complet, soit 230 rafraîchissements avant 10 000 par jour ; aucun problème pour un usage personnel, à surveiller en v2. Limite par minute (600) visible dans `X-RateLimit-Limit`/`-Window` (600 sur 60 s).
+
 ## À vérifier
 
 - Balises OpenWindMap : page de licence, limites d'appel (unité du vent : résolue le 2026-12-02, km/h).
@@ -179,3 +217,4 @@ Appels en lecture (api.open-meteo.com/v1/meteofrance, ensemble-api.open-meteo.co
 - GitHub Actions : un commit de `state.json` par le workflow évite-t-il la désactivation à 60 jours ? Comportement réel de `timezone` au changement d'heure.
 - Formule exacte de décompte des appels Open-Meteo pour plusieurs lieux et modèles.
 - Pas de temps réel des ensembles (3 h interpolé en 1 h ?).
+- Previous Runs : le mode `start_date` n'est testé que pour un jour isolé par modèle ; pas testé pour `icon_d2`, `arpege_world`, `gem_global`, `ukmo`, `ecmwf_ifs`. Conditions d'usage de Meteociel/Infoclimat (WRF).
