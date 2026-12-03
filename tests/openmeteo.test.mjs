@@ -125,7 +125,15 @@ test('normaliserCourant : champ d\'orage vide retiré (code d\'AROME, cape de GE
     const de = (m) => series.find((s) => s.lac === lac.id && s.modele === m);
     assert.ok(de('arome_hd').heures.every((h) => !('code' in h)), 'AROME : weather_code toujours null');
     assert.ok(de('arome_hd').heures.every((h) => 'cape' in h));
-    assert.ok(de('gem').heures.every((h) => !('cape' in h)), 'GEM : cape remplie seulement sur 24-48 h');
+    // GEM : cape remplie seulement sur 24-48 h. Les heures renseignées gardent leur CAPE (un orage doit
+    // bloquer) ; seule la fin vide est « non fournie ».
+    const gem = de('gem').heures;
+    const nb = gem.filter((h) => 'cape' in h).length;
+    assert.ok(nb > 0 && nb < gem.length, 'GEM : cape gardée sur les premières heures seulement');
+    const renseignees = gem.filter((h) => typeof h.cape === 'number').length;
+    assert.ok(renseignees > 0, 'aucune heure renseignée perdue');
+    assert.equal(typeof gem[nb - 1].cape, 'number', 'la dernière heure gardée est renseignée');
+    assert.ok(gem.slice(nb).every((h) => !('cape' in h)));
     assert.ok(de('gem').heures.every((h) => 'code' in h && h.code !== null));
     for (const m of ['arpege', 'icon_eu', 'icon_global', 'ecmwf_ifs', 'gfs']) {
       assert.ok(de(m).heures.every((h) => 'cape' in h && 'code' in h), m);
@@ -141,16 +149,20 @@ test('normaliserCourant : champ d’orage retiré seulement si vide sur une fin 
   e.cape_meteofrance_arome_france_hd[4] = null; // trou isolé dans la portée d'AROME
   const { series } = normaliserCourant(faux, lacs);
   const aydat = (m) => series.find((s) => s.lac === lacs[0].id && s.modele === m);
-  assert.ok(aydat('arome_hd').heures.every((h) => !('code' in h)), 'AROME : code vide jusqu’à la fin du vent, retiré');
+  const ah = aydat('arome_hd').heures;
+  assert.ok(ah.slice(0, 6).every((h) => 'code' in h) && ah.slice(6).every((h) => !('code' in h)), 'AROME : code retiré sur la seule fin vide');
+  assert.equal(ah[5].code, 3);
   assert.ok(aydat('ecmwf_ifs').heures.every((h) => 'cape' in h), 'ECMWF : trou isolé, champ gardé');
   assert.equal(aydat('ecmwf_ifs').heures[10].cape, null, 'l’heure reste indéterminée');
   assert.ok(aydat('arome_hd').heures.every((h) => 'cape' in h), 'AROME : trou isolé de cape, champ gardé');
   assert.equal(aydat('arome_hd').heures[4].cape, null);
   assert.ok(aydat('gfs').heures.every((h) => 'cape' in h), 'les autres séries ne sont pas touchées');
-  // Dernière heure du vent sans cape : fin de série vide, champ retiré.
+  // Dernière heure du vent sans cape : fin de série vide, retirée sur cette seule heure.
   const fin = copie(courant);
   fin[0].hourly.cape_ecmwf_ifs[fin[0].hourly.cape_ecmwf_ifs.length - 1] = null;
-  assert.ok(normaliserCourant(fin, lacs).series.find((s) => s.lac === lacs[0].id && s.modele === 'ecmwf_ifs').heures.every((h) => !('cape' in h)));
+  const hf = normaliserCourant(fin, lacs).series.find((s) => s.lac === lacs[0].id && s.modele === 'ecmwf_ifs').heures;
+  assert.ok(!('cape' in hf[hf.length - 1]));
+  assert.ok(hf.slice(0, -1).every((h) => 'cape' in h), 'les heures renseignées gardent leur CAPE');
 });
 
 test('normaliserCourant : cape à 0 valide (jamais traitée comme un trou)', () => {

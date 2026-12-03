@@ -33,7 +33,7 @@ export const MODELES = [
   { api: 'gem_global', modele: 'gem' },
 ];
 // L'historique n'existe pas pour AROME (previous_day1 seulement, pas d'archive utile).
-const MODELES_HISTORIQUE = MODELES.filter((m) => m.modele !== 'arome_hd');
+export const MODELES_HISTORIQUE = MODELES.filter((m) => m.modele !== 'arome_hd');
 const DECALAGES = [1, 2, 3, 4, 5, 6, 7];
 
 // Variable Open-Meteo -> champ d'une heure de core.js.
@@ -127,21 +127,31 @@ function construireSerie(lacId, modele, decalage, temps, colonnes) {
   // série continue (de la première heure vide à la dernière heure où le vent est connu : code
   // d'AROME, cape de GEM au-delà de 24-48 h) ou entièrement. Un trou isolé au milieu garde le
   // champ : l'heure reste « indéterminée » dans core.js (jamais ignorée en silence).
+  // Seule la fin vide est retirée : les heures où le champ est renseigné le gardent (une CAPE
+  // d'orage des 24 premières heures de GEM doit bloquer l'heure).
   const vent = champs.vent;
+  const finOrage = {}; // champ d'orage -> indice de la dernière valeur renseignée
   if (vent) {
     let derniere = -1;
     vent.forEach((v, i) => { if (nombreOuNull(v) !== null) derniere = i; });
     if (derniere >= 0) {
       for (const nom of CHAMPS_ORAGE) {
         const col = champs[nom];
-        if (col && nombreOuNull(col[derniere]) === null) delete champs[nom];
+        if (!col || nombreOuNull(col[derniere]) !== null) continue;
+        let dernierRenseigne = -1;
+        col.forEach((v, i) => { if (i <= derniere && nombreOuNull(v) !== null) dernierRenseigne = i; });
+        if (dernierRenseigne < 0) delete champs[nom];
+        else finOrage[nom] = dernierRenseigne;
       }
     }
   }
   const noms = Object.keys(champs);
   const heures = temps.map((t, i) => {
     const h = { t: t * 1000 };
-    for (const nom of noms) h[nom] = nombreOuNull(champs[nom][i]);
+    for (const nom of noms) {
+      if (nom in finOrage && i > finOrage[nom]) continue; // fin vide : champ absent (non fourni)
+      h[nom] = nombreOuNull(champs[nom][i]);
+    }
     return h;
   });
   return { lac: lacId, modele, decalage, heures };
