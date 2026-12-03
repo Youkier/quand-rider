@@ -43,7 +43,8 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 ## Étape 5 – Publication GitHub Pages (accord de Mathieu)
 
-- [ ] `pages.yml` (tests puis publication de `site/`), réglages Pages par Mathieu, premier push.
+- [x] Réglage Pages → Source : GitHub Actions, fait par Mathieu (2026-12-03).
+- [ ] `pages.yml` (tests puis publication de `site/`), premier push.
 
 ## Étape 6 – Alertes (`tech-lead` avant, `meteo-integrateur`, `testeur-rider` sur les textes, `testeur-relecteur`)
 
