@@ -48,7 +48,7 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 - [x] Réglage Pages → Source : GitHub Actions, fait par Mathieu (2026-12-03).
 - [x] `pages.yml` (tests puis publication de `site/`), créé avec l'accord de Mathieu (2026-12-03).
-- [ ] Push et vérification de la page en ligne.
+- [x] Push et page en ligne à https://youkier.github.io/quand-rider/ (2026-12-03, workflow vert).
 
 ## Étape 6 – Alertes (`tech-lead` avant, `meteo-integrateur`, `testeur-rider` sur les textes, `testeur-relecteur`)
 
