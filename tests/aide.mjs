@@ -68,8 +68,9 @@ export function jourComplet(lacId, jour, bonnes = [], sur = {}, surBonnes = {}) 
   return hs;
 }
 
-export function serie(lacId, modele, heures, membre = null) {
-  return { lac: lacId, modele, membre, run: null, heures };
+/** Série normalisée ; `decalage` 0 = run courant, N = run d'il y a N jours (previous_dayN). */
+export function serie(lacId, modele, heures, decalage = 0) {
+  return { lac: lacId, modele, decalage, heures };
 }
 
 export const plage = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);

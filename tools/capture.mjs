@@ -105,6 +105,8 @@ async function main(argv) {
   } finally {
     try { rmSync(profil, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* profil encore verrouillé : dist/ est ignoré par git */ }
   }
+  // Edge peut finir d'écrire le PNG quelques secondes après sa sortie (constaté le 2026-12-03) : on attend jusqu'à 10 s.
+  for (let i = 0; i < 20 && !existsSync(c.fichier); i++) await new Promise((r) => setTimeout(r, 500));
   if (!existsSync(c.fichier)) { console.error('Capture impossible : aucun fichier produit par le navigateur.'); return 1; }
   console.log(c.fichier);
   return 0;

@@ -47,9 +47,14 @@
     "duree_min_h": 2
   },
   "statuts": {
-    "seuil_probabilite_possible_pct": 40,
     "balise_tolerance_go_nd": 3,
-    "membres_valides_min_pct": 50
+    "modeles_min_probable": 2,
+    "chevauchement_min_h": 2
+  },
+  "tendance": {
+    "plafond_marge_nd": 4,
+    "seuil_nd_par_jour": 1,
+    "jours_compares": 2
   },
   "orage": {
     "cape_seuil_j_kg": 1000,
@@ -67,24 +72,6 @@
     "bloquante": false,
     "statut": "à valider par Mathieu",
     "source": "Techniques de l'Ingénieur, « Précipitations » (https://www.techniques-ingenieur.fr/base-documentaire/mesures-analyses-th1/caracterisation-des-fluides-42540210/mesures-en-meteorologie-r3050/precipitations-r3050v4niv10007.html) : faible < 2,5 mm/h, forte > 10 mm/h, d'après un extrait de recherche (page non lue en entier). Les échelles varient selon l'organisme (15 mm/h pour « forte » dans une échelle espagnole). Open-Meteo `precipitation` = cumul de l'heure précédente en mm, donc mm/h pour un pas horaire."
-  },
-  "eau": {
-    "temperature_defaut_c_par_mois": {
-      "1": 6,
-      "2": 5,
-      "3": 8,
-      "4": 10,
-      "5": 12,
-      "6": 17,
-      "7": 19,
-      "8": 19,
-      "9": 15,
-      "10": 12,
-      "11": 7,
-      "12": 6
-    },
-    "statut": "estimation à valider, la même pour tous les lacs",
-    "source": "https://seatemperature.net/lakes/water-temp-in-lac-daydat, colonne « Avg » du lac d'Aydat (modèle propriétaire, origine des données non précisée), lu le 2026-12-02. Les lacs plus bas (Vichy, Bort) sont probablement plus chauds l'été, les plus hauts (Naussac, Pareloup) comparables ; un relevé saisi dans les réglages remplace la valeur."
   },
   "note_qualite": {
     "statut": "validé par Mathieu le 2026-12-02, à recaler au rodage",
@@ -105,9 +92,9 @@
     }
   },
   "previsions": {
-    "ensemble_portee_jours": 10,
-    "deterministe_jusqu_a_j": 2,
-    "probabilite_note": "Ensembles ECMWF (≈14 j) et GFS (≈10 j), voir docs/meteo-findings.md"
+    "portee_jours": 11,
+    "modeles": ["arome_hd", "arpege", "icon_eu", "icon_global", "ecmwf_ifs", "gfs", "gem"],
+    "modele_go": "arome_hd"
   },
   "unites": {
     "vent": "nœuds",

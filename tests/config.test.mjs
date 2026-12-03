@@ -42,6 +42,18 @@ test('validerConfig détecte les erreurs', () => {
     { id: 'a', coordonnees: { lat: 95, lon: 3 }, secteurs: [{ nom: 'N', debut: 360, fin: 360 }] },
     { id: 'a', coordonnees: { lat: 45, lon: 3 }, secteurs: [{ nom: 'S', debut: 10, fin: 20 }] },
   ]);
+  const pire = appliquerReglages(profil, {
+    statuts: { modeles_min_probable: 0, chevauchement_min_h: 1.5 },
+    tendance: { plafond_marge_nd: 0, seuil_nd_par_jour: -1, jours_compares: 4 },
+    previsions: { portee_jours: 0, modele_go: 'inconnu' },
+  });
+  const e2 = validerConfig(pire, lacs);
+  for (const attendu of ['statuts.modeles_min_probable', 'statuts.chevauchement_min_h', 'tendance.plafond_marge_nd',
+    'tendance.seuil_nd_par_jour', 'tendance.jours_compares', 'previsions.portee_jours', 'previsions.modele_go']) {
+    assert.ok(e2.some((m) => m.includes(attendu)), attendu);
+  }
+  assert.ok(validerConfig(appliquerReglages(profil, { previsions: { modeles: ['a', 'a'], modele_go: 'a' } }), lacs)
+    .some((m) => m.includes('previsions.modeles')));
   for (const attendu of ['fuseau invalide', 'note_qualite.poids.duree', 'latitude invalide', 'hors [0, 360[', 'largeur nulle', 'id en double', 'temps de route absent']) {
     assert.ok(e.some((m) => m.includes(attendu)), attendu);
   }
@@ -51,4 +63,20 @@ test('anciens champs retirés du profil', () => {
   assert.equal(profil.vent.moyen_min_nd, undefined);
   assert.equal(profil.ailes_note, undefined);
   assert.equal(profil.ailes_regle, 'plus_petite_couvrante');
+});
+
+test('refonte tendances : clés ajoutées, clés retirées', () => {
+  assert.equal(profil.eau, undefined);
+  assert.equal(profil.statuts.seuil_probabilite_possible_pct, undefined);
+  assert.equal(profil.statuts.membres_valides_min_pct, undefined);
+  assert.equal(profil.previsions.ensemble_portee_jours, undefined);
+  assert.equal(profil.previsions.deterministe_jusqu_a_j, undefined);
+  assert.equal(profil.previsions.probabilite_note, undefined);
+  assert.equal(profil.previsions.portee_jours, 11); // J à J+10
+  assert.equal(profil.previsions.modele_go, 'arome_hd');
+  assert.equal(profil.previsions.modeles[0], 'arome_hd');
+  assert.ok(profil.previsions.modeles.includes(profil.previsions.modele_go));
+  assert.deepEqual(profil.tendance, { plafond_marge_nd: 4, seuil_nd_par_jour: 1, jours_compares: 2 });
+  assert.equal(profil.statuts.modeles_min_probable, 2);
+  assert.equal(profil.statuts.chevauchement_min_h, 2);
 });

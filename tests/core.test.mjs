@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   jourLocal, heureLocale, dansSecteurs, aileConseillee, evaluerHeure, creneaux, noterCreneau,
-  meilleurCreneau, analyserJour, probabilite, statutJour, bilan, recommander, changements,
+  meilleurCreneau, analyserJour, distanceSignee, margeJour, penteModele, tendance, analyserModeles,
+  statutJour, bilan, recommander, changements,
   appliquerReglages, ajouterJours,
 } from '../site/src/core.js';
 import {
@@ -319,14 +320,6 @@ test('jour J : l’heure en cours compte, les heures passées non', () => {
   assert.equal(meilleurCreneau(s, JOUR, { ...c0, maintenant: ts(JOUR, 17) }), null);
 });
 
-test('statut Go : mesure de balise récente (passée) dans l’heure en cours du créneau', () => {
-  const maintenant = ts(J, 14) + 30 * 60000; // 14 h 30
-  const balise = { lac: L, t: ts(J, 14) + 25 * 60000, vent: ventCentre('7m') + 1, dir: dirFavorable(L) };
-  const s = statutJour([arome(J, plage(13, 16))], J, cs({ balise, maintenant }));
-  assert.equal(s.statut, 'go');
-  assert.match(s.raisons[0], /balise/);
-});
-
 test('analyserJour : couverture, jour sans soleil, série trop courte', () => {
   assert.equal(analyserJour(serie(L, 'arpege', jourComplet(L, JOUR)), JOUR, c0).couvert, true);
   assert.equal(analyserJour(serie(L, 'arome_hd', jourComplet(L, JOUR).slice(0, 15)), JOUR, c0).couvert, false);
@@ -343,50 +336,187 @@ test('analyserJour sur un jour de 25 h', () => {
   assert.equal(a.creneau.duree, a.heuresRestantes);
 });
 
-// ------------------------------------------------------------ ensembles
-const membres = (jour, nbAvec, nbSans, modele = 'ecmwf_ens', id = L) => {
-  const r = [];
-  for (let i = 0; i < nbAvec; i++) r.push(serie(id, modele, jourComplet(id, jour, plage(11, 14)), i));
-  for (let i = 0; i < nbSans; i++) r.push(serie(id, modele, jourComplet(id, jour), nbAvec + i));
-  return r;
+// ------------------------------------------------------------ marges et tendance
+const J = '2026-06-17';
+const J1 = '2026-06-18';
+const jourPlus = (n) => ajouterJours(J, n);
+const joursLongs = Array.from({ length: profil.previsions.portee_jours }, (_, i) => jourPlus(i));
+const plafond = profil.tendance.plafond_marge_nd;
+const cl = (extra = {}) => ctx(L, joursLongs, { maintenant: ts(J, 7), ...extra });
+const cs = cl;
+// Série dont les heures `bonnes` ont ce vent moyen, les autres un vent nul (toutes en secteur favorable).
+const sv = (jour, modele, vent, decalage = 0, bonnes = plage(12, 15), id = L) =>
+  serie(id, modele, jourComplet(id, jour, bonnes, {}, { vent, rafales: vent + 2 }), decalage);
+const arome = (jour, bonnes, id = L) => serie(id, 'arome_hd', jourComplet(id, jour, bonnes));
+const arpege = (jour, bonnes, id = L) => serie(id, 'arpege', jourComplet(id, jour, bonnes));
+
+test('distanceSignee : dans la plage positive, dehors négative, plages d\'ailes réunies', () => {
+  assert.equal(distanceSignee(vmin - 2, profil.ailes), -2);
+  assert.equal(distanceSignee(vmin, profil.ailes), 0);
+  assert.equal(distanceSignee(14, profil.ailes), 2);
+  assert.equal(distanceSignee(16, profil.ailes), 4);
+  assert.equal(distanceSignee(18.5, profil.ailes), 6.5); // non borné ici : le plafond est dans margeJour
+  assert.equal(distanceSignee(vmax + 3, profil.ailes), -3);
+  assert.equal(distanceSignee(null, profil.ailes), null);
+  const inverse = [...profil.ailes].reverse();
+  assert.equal(distanceSignee(16, inverse), 4);
+});
+
+test('distanceSignee : un trou entre deux ailes compte comme dehors', () => {
+  const trou = [
+    { id: 'a', taille_m2: 7, vent_min_nd: 10, vent_max_nd: 14 },
+    { id: 'b', taille_m2: 5, vent_min_nd: 20, vent_max_nd: 26 },
+  ];
+  assert.equal(distanceSignee(16, trou), -2);
+  assert.equal(distanceSignee(18, trou), -2);
+  assert.equal(distanceSignee(12, trou), 2);
+  assert.equal(distanceSignee(23, trou), 3);
+});
+
+test('margeJour : vent dans la plage, borné au plafond', () => {
+  const m = margeJour(sv(J1, 'arome_hd', 15), J1, cl());
+  assert.equal(m.marge, 3);
+  assert.equal(m.debut, ts(J1, 12));
+  assert.equal(m.vent, 15);
+  assert.equal(margeJour(sv(J1, 'arome_hd', 18.5), J1, cl()).marge, plafond);
+  assert.equal(margeJour(sv(J1, 'arome_hd', 10), J1, cl()).marge, -2);
+});
+
+test('margeJour : aucune fenêtre en secteur favorable -> -plafond', () => {
+  const s = serie(L, 'arome_hd', jourComplet(L, J1, plage(12, 15), { dir: 100 }));
+  const m = margeJour(s, J1, cl());
+  assert.equal(m.marge, -plafond);
+  assert.equal(m.debut, null);
+});
+
+test('margeJour : jour non couvert ou valeur null -> null', () => {
+  assert.equal(margeJour(serie(L, 'arome_hd', []), J1, cl()), null);
+  const hs = jourComplet(L, J1, plage(12, 15), {}, { vent: 15 });
+  hs[9] = { ...hs[9], vent: null };
+  assert.equal(margeJour(serie(L, 'arome_hd', hs), J1, cl()), null);
+  const hd = jourComplet(L, J1, plage(12, 15), {}, { vent: 15 });
+  hd[20] = { ...hd[20], dir: null };
+  assert.equal(margeJour(serie(L, 'arome_hd', hd), J1, cl()), null);
+  assert.equal(margeJour(sv(J1, 'arome_hd', 15), J1, cl({ soleil: null })), null);
+});
+
+test('margeJour : l\'orage est ignoré', () => {
+  const s = serie(L, 'arome_hd', jourComplet(L, J1, plage(12, 15), { cape: CAPE }, { vent: 15 }));
+  assert.equal(margeJour(s, J1, cl()).marge, 3);
+});
+
+test('margeJour : jour de 25 h (25-10-2026)', () => {
+  const j = '2026-10-25';
+  const t0 = ts(j, 0);
+  const hs = Array.from({ length: 25 }, (_, i) => ({ ...heure(L, j, 12), t: t0 + i * H }));
+  const m = margeJour(serie(L, 'arome_hd', hs), j, ctx(L, [j], { maintenant: ts('2026-10-20', 7) }));
+  assert.equal(m.marge, 3);
+  assert.equal(m.debut, ts(j, 6));
+});
+
+test('margeJour : jour J à 15 h, seules les heures restantes comptent ; fenêtre imposée aux autres runs', () => {
+  const maintenant = ts(J, 15);
+  const c = cl({ maintenant });
+  const courant = sv(J, 'arome_hd', 15, 0, plage(10, 17));
+  const m = margeJour(courant, J, c);
+  assert.equal(m.debut, ts(J, 15));
+  assert.equal(m.marge, 3);
+  // les heures de 10 h à 14 h (passées) ne comptent pas : bon vent seulement avant 15 h -> -plafond ou faible
+  const avant = margeJour(sv(J, 'arome_hd', 15, 0, plage(10, 13)), J, c);
+  assert.equal(avant.marge, -plafond);
+  // fenêtre imposée : le run d'hier est lu sur les mêmes heures, même s'il était meilleur ailleurs
+  const hier = sv(J, 'arome_hd', 18.5, 1, plage(10, 14));
+  assert.equal(margeJour(hier, J, c, m.debut).marge, -plafond);
+  assert.equal(margeJour(sv(J, 'arome_hd', 12, 1, plage(15, 17)), J, c, m.debut).marge, 0);
+  const horsSecteur = serie(L, 'arome_hd', jourComplet(L, J, plage(15, 17), { dir: 100 }, { vent: 15 }), 1);
+  assert.equal(margeJour(horsSecteur, J, c, m.debut).marge, -plafond);
+  assert.equal(margeJour(serie(L, 'arome_hd', [], 1), J, c, m.debut), null);
+});
+
+test('penteModele : plus ancien run disponible dans les jours comparés', () => {
+  assert.equal(penteModele([0, -2, null, null], 2), 2);
+  assert.equal(penteModele([0, null, -2, null], 2), 1);
+  assert.equal(penteModele([0, -2, -4, null], 2), 2); // le plus ancien : -4 sur 2 jours
+  assert.equal(penteModele([0, -2, -4, -4], 1), 2);
+  assert.equal(penteModele([0, null, null, -3], 2), null); // 3 jours > jours comparés
+  assert.equal(penteModele([null, 1, 1, 1], 2), null);
+  assert.equal(penteModele({ 0: 4, 1: 2 }, 2), 2);
+});
+
+test('tendance : moyenne des pentes, seuils inclus, null si rien', () => {
+  const seuil = profil.tendance.seuil_nd_par_jour;
+  assert.equal(tendance([seuil, seuil], seuil).sens, 'hausse');
+  assert.equal(tendance([-seuil], seuil).sens, 'baisse');
+  assert.equal(tendance([seuil - 0.1, null, -0.5], seuil).sens, 'stable');
+  assert.deepEqual(tendance([null, null], seuil), { pente: null, sens: null });
+  assert.deepEqual(tendance([], seuil), { pente: null, sens: null });
+  assert.equal(tendance([2, null, 0], seuil).pente, 1);
+});
+
+// Exemples de Mathieu : deux modèles, marges d'il y a un ou deux jours -> aujourd'hui.
+// Jour J+1 (k = 1) : « hier » = décalage 2, « il y a 2 jours » = décalage 3.
+function exemple(avant1, apres1, avant2, apres2, joursEcart) {
+  const decalage = joursEcart + 1;
+  return [
+    sv(J1, 'arome_hd', apres1), sv(J1, 'arome_hd', avant1, decalage),
+    sv(J1, 'arpege', apres2), sv(J1, 'arpege', avant2, decalage),
+  ];
+}
+const exProfil = (jours) => appliquerReglages(profil, { tendance: { jours_compares: jours } });
+const tendanceDe = (series, jours) => {
+  const c = cl({ profil: exProfil(jours) });
+  return statutJour(series, J1, c).tendance;
 };
 
-test('probabilité : part des membres valides avec créneau, détail par modèle', () => {
-  const m = [...membres(JOUR, 3, 7, 'ecmwf_ens'), ...membres(JOUR, 3, 7, 'gfs_ens')];
-  const p = probabilite(m, JOUR, c0);
-  assert.equal(p.pct, 30);
-  assert.equal(p.avecCreneau, 6);
-  assert.equal(p.valides, 20);
-  assert.equal(p.total, 20);
-  assert.equal(p.parModele.ecmwf_ens.pct, 30);
-  assert.equal(p.parModele.gfs_ens.total, 10);
+test('exemple 1 de Mathieu : 10 -> 12 nd et 14 -> 16 nd (marges -2 -> 0, +2 -> +4) : hausse', () => {
+  // écart sur 1 jour : pentes +2 et +2
+  const un = tendanceDe(exemple(10, 12, 14, 16, 1), 1);
+  assert.equal(un.pente, 2);
+  assert.equal(un.sens, 'hausse');
+  // écart sur 2 jours : pentes +1 et +1, au seuil (inclus)
+  const deux = tendanceDe(exemple(10, 12, 14, 16, 2), 2);
+  assert.equal(deux.pente, 1);
+  assert.equal(deux.sens, 'hausse');
+  const m = analyserModeles(exemple(10, 12, 14, 16, 1), J1, cl());
+  assert.deepEqual(m.find((x) => x.modele === 'arome_hd').marges, [0, -2, null, null]);
+  assert.deepEqual(m.find((x) => x.modele === 'arpege').marges, [4, 2, null, null]);
 });
 
-test('probabilité : membres valides sous le minimum -> indisponible', () => {
-  const invalides = Array.from({ length: 16 }, (_, i) => serie(L, 'gfs_ens', jourComplet(L, JOUR).slice(0, 10), i));
-  const p = probabilite([...membres(JOUR, 2, 2), ...invalides], JOUR, c0);
-  assert.equal(p.valides, 4);
-  assert.equal(p.total, 20);
-  assert.equal(p.pct, null);
+test('exemple 2 de Mathieu : 10 -> 8 nd et 14 -> 11 nd (marges -2 -> -4, +2 -> -1) : baisse', () => {
+  const un = tendanceDe(exemple(10, 8, 14, 11, 1), 1); // pentes -2 et -3
+  assert.equal(un.pente, -2.5);
+  assert.equal(un.sens, 'baisse');
+  const deux = tendanceDe(exemple(10, 8, 14, 11, 2), 2); // pentes -1 et -1,5
+  assert.equal(deux.pente, -1.25);
+  assert.equal(deux.sens, 'baisse');
 });
 
-test('probabilité : au-delà de la portée de GFS, ECMWF seul', () => {
-  const gfsCourt = Array.from({ length: 10 }, (_, i) => serie(L, 'gfs_ens', [], i));
-  const p = probabilite([...membres(JOUR, 5, 5), ...gfsCourt], JOUR, c0);
-  assert.equal(p.valides, 10);
-  assert.equal(p.pct, 50);
-  assert.equal(p.parModele.gfs_ens.valides, 0);
-  assert.equal(p.parModele.gfs_ens.pct, null);
+test('décalage N <= k ignoré (série recopiée par l\'API)', () => {
+  // J+1 : le décalage 1 est une recopie du run courant, jamais lu ; le décalage 0 est le run courant
+  const series = [sv(J1, 'arome_hd', 12), sv(J1, 'arome_hd', 10, 1), sv(J1, 'arome_hd', 10, 0 + 1)];
+  const m = analyserModeles(series, J1, cl()).find((x) => x.modele === 'arome_hd');
+  assert.deepEqual(m.marges, [0, null, null, null]);
+  assert.equal(m.pente, null);
+  // le jour J, le décalage 1 est bien « hier »
+  const mJ = analyserModeles([sv(J, 'arome_hd', 12), sv(J, 'arome_hd', 10, 1)], J, cl()).find((x) => x.modele === 'arome_hd');
+  assert.deepEqual(mJ.marges, [0, -2, null, null]);
+  assert.equal(mJ.pente, 2);
+});
+
+test('analyserModeles : un élément par modèle du profil, dans l\'ordre ; modèle perdu', () => {
+  const m = analyserModeles([sv(J1, 'gem', 10), sv(J1, 'gem', 14, 2)], J1, cl());
+  assert.deepEqual(m.map((x) => x.modele), profil.previsions.modeles);
+  const gem = m.find((x) => x.modele === 'gem');
+  assert.equal(gem.couvert, true);
+  assert.equal(gem.perdu, true);
+  const arome = m.find((x) => x.modele === 'arome_hd');
+  assert.equal(arome.couvert, false);
+  assert.deepEqual(arome.marges, [null, null, null, null]);
+  assert.equal(arome.perdu, false);
 });
 
 // ------------------------------------------------------------ statuts
-const J = '2026-06-17';
-const J1 = '2026-06-18';
-const J4 = '2026-06-21';
-const tous = [J, J1, '2026-06-19', '2026-06-20', J4];
-const cs = (extra = {}) => ({ ...ctx(L, tous, { maintenant: ts(J, 7) }), ...extra });
-const arome = (jour, bonnes, id = L) => serie(id, 'arome_hd', jourComplet(id, jour, bonnes));
-const arpege = (jour, bonnes, id = L) => serie(id, 'arpege', jourComplet(id, jour, bonnes));
+const J4 = jourPlus(4);
 
 test('statut Go : AROME confirme, sans balise', () => {
   const s = statutJour([arome(J, plage(13, 16))], J, cs());
@@ -407,119 +537,231 @@ test('statut Go : balise dans le créneau et cohérente', () => {
   assert.match(s.raisons[0], /balise/);
 });
 
-test('statut : balise dans le créneau mais hors tolérance ou hors plage -> pas Go', () => {
+test('statut Go : mesure de balise récente (passée) dans l\'heure en cours du créneau', () => {
+  const maintenant = ts(J, 14) + 30 * 60000;
+  const balise = { lac: L, t: ts(J, 14) + 25 * 60000, vent: ventCentre('7m') + 1, dir: dirFavorable(L) };
+  const s = statutJour([arome(J, plage(13, 16))], J, cs({ balise, maintenant }));
+  assert.equal(s.statut, 'go');
+  assert.match(s.raisons[0], /balise/);
+});
+
+test('balise dans le créneau mais discordante : pas de Go, raison indiquée', () => {
   const t = ts(J, 14) + 600000;
   const ecart = profil.statuts.balise_tolerance_go_nd + 1;
   const base = { maintenant: ts(J, 13) };
   const a = statutJour([arome(J, plage(13, 16))], J, cs({ ...base, balise: { lac: L, t, vent: ventCentre('7m') + ecart, dir: 0 } }));
-  assert.equal(a.statut, 'probable');
+  assert.notEqual(a.statut, 'go');
+  assert.equal(a.statut, 'possible'); // un seul modèle : Possible au plus
+  assert.match(a.raisons.join(' '), /Go non confirmé/);
   const b = statutJour([arome(J, plage(13, 16))], J, cs({ ...base, balise: { lac: L, t, vent: vmin - 3, dir: 0 } }));
-  assert.equal(b.statut, 'probable');
-});
-
-test('statut Probable à J+1 avec AROME qui couvre le jour', () => {
-  const s = statutJour([arome(J1, plage(13, 16))], J1, cs());
-  assert.equal(s.statut, 'probable');
-  assert.equal(s.modele, 'arome_hd');
-});
-
-test('J+1 : AROME qui ne couvre pas toutes les heures de jour -> ARPEGE', () => {
-  const court = serie(L, 'arome_hd', jourComplet(L, J1, plage(13, 16)).slice(0, 15));
-  const s = statutJour([court, arpege(J1, plage(13, 16))], J1, cs());
-  assert.equal(s.statut, 'probable');
-  assert.equal(s.modele, 'arpege');
-});
-
-test('J+4 : ensembles, Possible au seuil, Aucun en dessous', () => {
-  const seuil = profil.statuts.seuil_probabilite_possible_pct;
-  const s = statutJour(membres(J4, 4, 6), J4, cs());
-  assert.equal(s.statut, 'possible');
-  assert.equal(s.modele, 'ensemble');
-  assert.equal(s.probabilite.pct, seuil);
-  const moins = statutJour(membres(J4, 3, 7), J4, cs());
-  assert.equal(moins.statut, 'aucun');
-  assert.equal(moins.creneau, null);
-});
-
-test('J+4 : AROME n\'est pas utilisé même s\'il existe', () => {
-  const s = statutJour([arome(J4, plage(13, 16)), ...membres(J4, 0, 10)], J4, cs());
-  assert.equal(s.modele, 'ensemble');
-  assert.equal(s.statut, 'aucun');
-});
-
-test('statut indisponible : aucune donnée, ou membres valides sous le minimum', () => {
-  assert.equal(statutJour([], J4, cs()).statut, 'indisponible');
-  const invalides = Array.from({ length: 16 }, (_, i) => serie(L, 'gfs_ens', [], i));
-  assert.equal(statutJour([...membres(J4, 4, 0), ...invalides], J4, cs()).statut, 'indisponible');
-});
-
-test('statut Annulé : AROME ne donne plus le créneau annoncé par ARPEGE', () => {
-  assert.equal(statutJour([arome(J1, []), arpege(J1, plage(13, 16))], J1, cs()).statut, 'annule');
-});
-
-test('statut Annulé : l\'ensemble au seuil annonçait un créneau, AROME non', () => {
-  assert.equal(statutJour([arome(J1, []), ...membres(J1, 5, 5)], J1, cs()).statut, 'annule');
-});
-
-test('statut Aucun : personne n\'annonçait de créneau', () => {
-  assert.equal(statutJour([arome(J1, []), arpege(J1, []), ...membres(J1, 1, 9)], J1, cs()).statut, 'aucun');
-});
-
-test('statut : jour J terminé (plus d\'heure de jour) -> aucun, pas Annulé', () => {
-  const s = statutJour([arome(J, plage(13, 16)), ...membres(J, 5, 5)], J, cs({ maintenant: ts(J, 22) }));
-  assert.equal(s.statut, 'aucun');
-});
-
-test('statut jour J : un créneau déjà passé ne compte pas', () => {
-  const s = statutJour([arome(J, plage(10, 12))], J, cs({ maintenant: ts(J, 15) }));
-  assert.equal(s.statut, 'aucun');
+  assert.notEqual(b.statut, 'go');
+  // deux modèles d'accord avec tendance stable : Probable
+  const deux = [
+    sv(J, 'arome_hd', 15, 0, plage(13, 16)), sv(J, 'arome_hd', 15, 1, plage(13, 16)),
+    sv(J, 'arpege', 15, 0, plage(13, 16)), sv(J, 'arpege', 15, 1, plage(13, 16)),
+  ];
+  const c = statutJour(deux, J, cs({ ...base, balise: { lac: L, t, vent: vmin - 3, dir: 0 } }));
+  assert.equal(c.statut, 'probable');
 });
 
 test('Go : indépendant de l\'ordre des séries', () => {
   assert.equal(statutJour([arpege(J, plage(13, 16)), arome(J, plage(13, 16))], J, cs()).statut, 'go');
 });
 
+// Deux modèles (AROME, ARPEGE) sur J+1 : créneaux `a` et `b`, vent `v` maintenant, `vh` au run d'hier (décalage 2).
+const paire = (a, b, v = 15, vh = 15, hist = true) => [
+  sv(J1, 'arome_hd', v, 0, a), sv(J1, 'arpege', v, 0, b),
+  ...(hist ? [sv(J1, 'arome_hd', vh, 2, a), sv(J1, 'arpege', vh, 2, b)] : []),
+];
+
+test('Probable : deux modèles d\'accord sur au moins 2 h, tendance stable ; créneau réduit à l\'accord', () => {
+  const s = statutJour(paire(plage(12, 15), plage(13, 16)), J1, cl());
+  assert.equal(s.statut, 'probable');
+  assert.equal(s.accord.duree, 3);
+  assert.equal(s.accord.debut, ts(J1, 13));
+  assert.equal(s.accord.fin, ts(J1, 16));
+  assert.deepEqual(s.accord.modeles, ['arome_hd', 'arpege']);
+  assert.equal(s.modele, 'arome_hd');
+  assert.equal(s.creneau.debut, ts(J1, 13));
+  assert.equal(s.creneau.fin, ts(J1, 16));
+  assert.equal(s.creneau.duree, 3);
+  assert.equal(typeof s.creneau.note, 'number');
+  assert.equal(s.tendance.sens, 'stable');
+});
+
+test('accord de 2 h -> Probable, de 1 h -> Possible', () => {
+  assert.equal(statutJour(paire(plage(12, 14), plage(13, 15)), J1, cl()).statut, 'probable'); // 13 h et 14 h
+  const un = statutJour(paire(plage(12, 13), plage(13, 14)), J1, cl()); // 13 h seulement
+  assert.equal(un.statut, 'possible');
+  assert.equal(un.accord.duree, 1);
+  assert.equal(statutJour(paire(plage(12, 13), plage(15, 16)), J1, cl()).accord, null);
+});
+
+test('un seul modèle : Possible au plus', () => {
+  const s = statutJour([sv(J1, 'arome_hd', 15), sv(J1, 'arome_hd', 15, 2)], J1, cl());
+  assert.equal(s.statut, 'possible');
+  assert.equal(s.modele, 'arome_hd');
+  assert.equal(s.accord, null);
+});
+
+test('J+7 sans historique : flèche null, Possible au plus, même avec deux modèles d\'accord', () => {
+  const j = jourPlus(7);
+  const s = statutJour([sv(j, 'gem', 15), sv(j, 'ecmwf_ifs', 15)], j, cl());
+  assert.equal(s.tendance.sens, null);
+  assert.equal(s.tendance.pente, null);
+  assert.equal(s.accord.duree, 4);
+  assert.equal(s.statut, 'possible');
+});
+
+test('jusqu\'à J+10 : la dernière colonne est évaluée', () => {
+  const j = jourPlus(10);
+  assert.equal(joursLongs.at(-1), j);
+  const s = statutJour([sv(j, 'gem', 15)], j, cl());
+  assert.equal(s.statut, 'possible');
+});
+
+test('Doute par la flèche en baisse', () => {
+  const s = statutJour(paire(plage(12, 15), plage(12, 15), 15, 20), J1, cl());
+  assert.equal(s.tendance.sens, 'baisse');
+  assert.equal(s.statut, 'doute');
+  assert.ok(s.creneau);
+});
+
+test('Doute par modèle perdu (flèche stable, pas d\'accord)', () => {
+  // ARPEGE navigable maintenant (+3, hier -1) ; AROME n'a plus de créneau (-2, hier +2) -> perdu
+  const series = [
+    sv(J1, 'arpege', 15), sv(J1, 'arpege', 11, 2),
+    sv(J1, 'arome_hd', 10), sv(J1, 'arome_hd', 14, 2),
+  ];
+  const s = statutJour(series, J1, cl());
+  assert.equal(s.tendance.sens, 'stable');
+  assert.equal(s.parModele.find((m) => m.modele === 'arome_hd').perdu, true);
+  assert.equal(s.statut, 'doute');
+});
+
+test('Probable l\'emporte sur un modèle perdu', () => {
+  const series = [
+    sv(J1, 'arome_hd', 15), sv(J1, 'arome_hd', 12, 2),
+    sv(J1, 'arpege', 15), sv(J1, 'arpege', 12, 2),
+    sv(J1, 'icon_eu', 10), sv(J1, 'icon_eu', 14, 2),
+  ];
+  const s = statutJour(series, J1, cl());
+  assert.equal(s.parModele.find((m) => m.modele === 'icon_eu').perdu, true);
+  assert.equal(s.tendance.sens, 'stable');
+  assert.equal(s.statut, 'probable');
+});
+
+test('Annulé : plus aucun créneau alors qu\'un modèle avait une marge >= 0 hier', () => {
+  const s = statutJour([arome(J1, []), sv(J1, 'arome_hd', 15, 2)], J1, cl());
+  assert.equal(s.statut, 'annule');
+  assert.equal(s.creneau, null);
+  assert.equal(s.modele, 'arome_hd');
+});
+
+test('Aucun : pas de créneau et pas de marge >= 0 hier (ou pas d\'historique)', () => {
+  assert.equal(statutJour([arome(J1, []), sv(J1, 'arome_hd', 10, 2)], J1, cl()).statut, 'aucun');
+  assert.equal(statutJour([arome(J1, [])], J1, cl()).statut, 'aucun');
+});
+
+test('statut indisponible : aucune donnée, ou série trop courte', () => {
+  assert.equal(statutJour([], J4, cs()).statut, 'indisponible');
+  const court = serie(L, 'arome_hd', jourComplet(L, J1, plage(13, 16)).slice(0, 15));
+  const s = statutJour([court], J1, cl());
+  assert.equal(s.statut, 'indisponible');
+  assert.equal(s.parModele.find((m) => m.modele === 'arome_hd').couvert, false);
+});
+
+test('champ d\'orage vide retiré de la série (GEM sans cape) : orage jugé sur le code', () => {
+  const sansCape = (code) => serie(L, 'gem', jourComplet(L, J1, plage(12, 15), { cape: undefined, code }));
+  assert.equal(statutJour([sansCape(0)], J1, cl()).statut, 'possible');
+  assert.equal(statutJour([sansCape(CODE_ORAGE)], J1, cl()).statut, 'aucun');
+});
+
+test('statut : jour J terminé -> aucun, pas Annulé ; créneau déjà passé -> aucun', () => {
+  const s = statutJour([arome(J, plage(13, 16)), sv(J, 'arome_hd', 15, 1)], J, cs({ maintenant: ts(J, 22) }));
+  assert.equal(s.statut, 'aucun');
+  assert.equal(statutJour([arome(J, plage(10, 12))], J, cs({ maintenant: ts(J, 15) })).statut, 'aucun');
+});
+
+test('statut : jour passé -> aucun', () => {
+  assert.equal(statutJour([], '2026-06-10', cs()).statut, 'aucun');
+});
+
 // ------------------------------------------------------------ bilan, recommandation, anti-spam
 function monde() {
-  const jours = Array.from({ length: profil.previsions.ensemble_portee_jours }, (_, i) => ajouterJours(J, i));
-  const dirs = (s) => ({
-    ...s, heures: s.heures.map((h) => (h.vent === 0 ? h : { ...h, dir: dirFavorable(s.lac) })),
-  });
   const series = [];
   for (const id of ['aydat', 'bort', 'pareloup']) {
-    series.push(arome(J1, plage(11, 16), id), arpege(J1, plage(11, 16), id));
+    series.push(
+      sv(J1, 'arome_hd', 15, 0, plage(11, 16), id), sv(J1, 'arpege', 15, 0, plage(11, 16), id),
+      sv(J1, 'arome_hd', 15, 2, plage(11, 16), id), sv(J1, 'arpege', 15, 2, plage(11, 16), id),
+    );
   }
-  series.push(arome('2026-06-19', plage(13, 15), 'bort'));
-  series.push(...membres('2026-06-22', 6, 4, 'ecmwf_ens', 'naussac'));
+  series.push(sv(jourPlus(5), 'ecmwf_ifs', 15, 0, plage(11, 14), 'naussac'));
   return {
-    lacs, profil, series: series.map(dirs), balises: [], maintenant: ts(J, 18),
-    soleil: lacs.map((l) => soleil(l.id, jours)),
+    lacs, profil, series, balises: [], maintenant: ts(J, 18),
+    soleil: lacs.map((l) => soleil(l.id, joursLongs)),
   };
 }
 
-test('bilan : une case par lac et par jour (J à J+9)', () => {
+test('bilan : une case par lac et par jour (J à J+10), forme d\'une case', () => {
   const b = bilan(monde());
   assert.equal(b.lacs.length, lacs.length);
-  assert.equal(b.jours.length, profil.previsions.ensemble_portee_jours);
+  assert.equal(b.jours.length, profil.previsions.portee_jours);
+  assert.equal(b.jours.length, 11);
   assert.ok(b.lacs.every((l) => l.cases.length === b.jours.length));
-  assert.equal(b.lacs.find((l) => l.id === 'aydat').cases.find((c) => c.jour === J1).statut, 'probable');
-  assert.equal(b.lacs.find((l) => l.id === 'naussac').cases.find((c) => c.jour === '2026-06-22').statut, 'possible');
+  const c = b.lacs.find((l) => l.id === 'aydat').cases.find((x) => x.jour === J1);
+  assert.equal(c.statut, 'probable');
+  assert.deepEqual(Object.keys(c).sort(),
+    ['accord', 'creneau', 'jour', 'lac', 'modele', 'parModele', 'raisons', 'statut', 'tendance']);
+  assert.deepEqual(Object.keys(c.tendance).sort(), ['pente', 'sens']);
+  assert.equal(c.parModele.length, profil.previsions.modeles.length);
+  const am = c.parModele.find((m) => m.modele === 'arome_hd');
+  assert.deepEqual(Object.keys(am).sort(), ['couvert', 'creneau', 'marges', 'modele', 'pente', 'perdu']);
+  assert.deepEqual(am.marges, [3, 3, null, null]);
+  assert.equal(am.pente, 0);
+  assert.equal(b.lacs.find((l) => l.id === 'naussac').cases.find((x) => x.jour === jourPlus(5)).statut, 'possible');
 });
+
+const cas = (lac, jour, statut, extra = {}) => ({ lac, jour, statut, ...extra });
+const bilanDe = (cases) => ({ lacs: [{ id: 'x', cases }] });
 
 test('recommandation : meilleur statut puis note ; replis distincts', () => {
   const r = recommander(bilan(monde()), profil);
-  // Aydat (route courte) a la meilleure note à créneau égal
-  assert.equal(r.principal.lac, 'aydat');
+  assert.equal(r.principal.lac, 'aydat'); // route courte : meilleure note à créneau égal
   assert.equal(r.principal.jour, J1);
   assert.equal(r.replis.length, 2);
   const cles = [r.principal, ...r.replis].map((c) => `${c.lac}|${c.jour}`);
   assert.equal(new Set(cles).size, 3);
-  assert.ok(r.replis.every((c) => ['go', 'probable', 'possible'].includes(c.statut)));
+  assert.ok(r.replis.every((c) => ['go', 'probable', 'possible', 'doute'].includes(c.statut)));
   assert.ok(r.principal.creneau.note >= r.replis[0].creneau.note);
 });
 
+test('recommandation : Go > Probable > Possible > Doute, Doute en dernier', () => {
+  const b = bilanDe([
+    cas('a', J, 'doute', { creneau: { note: 99 } }),
+    cas('b', J, 'possible', { creneau: { note: 10 } }),
+    cas('c', J, 'probable', { creneau: { note: 50 } }),
+    cas('d', J, 'go', { creneau: { note: 1 } }),
+  ]);
+  const r = recommander(b, profil);
+  assert.equal(r.principal.lac, 'd');
+  assert.deepEqual(r.replis.map((c) => c.lac), ['c', 'b']);
+  const sansGo = recommander(bilanDe(b.lacs[0].cases.slice(0, 3)), profil);
+  assert.deepEqual([sansGo.principal.lac, ...sansGo.replis.map((c) => c.lac)], ['c', 'b', 'a']);
+});
+
+test('recommandation : à note égale, la pente puis le nombre de modèles d\'accord départagent', () => {
+  const b = bilanDe([
+    cas('aydat', J, 'probable', { creneau: { note: 50 }, tendance: { pente: 0.5, sens: 'stable' } }),
+    cas('bort', J, 'probable', { creneau: { note: 50 }, tendance: { pente: 2, sens: 'hausse' } }),
+    cas('vichy', J, 'probable', { creneau: { note: 50 }, tendance: { pente: 2, sens: 'hausse' }, accord: { modeles: ['a', 'b', 'c'] } }),
+  ]);
+  const r = recommander(b, profil);
+  assert.deepEqual([r.principal.lac, ...r.replis.map((c) => c.lac)], ['vichy', 'bort', 'aydat']);
+});
+
 test('recommandation : rien de navigable -> pas de principal', () => {
-  const r = recommander({ lacs: [{ cases: [{ lac: 'a', jour: J, statut: 'aucun' }] }] }, profil);
+  const r = recommander(bilanDe([cas('a', J, 'aucun'), cas('b', J, 'annule')]), profil);
   assert.equal(r.principal, null);
   assert.deepEqual(r.replis, []);
 });
@@ -534,20 +776,53 @@ test('changements : deux passages de suite, rien la seconde fois', () => {
 });
 
 const caseDe = (statut, lacId = 'bort', jour = J1) => ({ lacs: [{ id: lacId, cases: [{ lac: lacId, jour, statut }] }] });
+const cle = `bort|${J1}`;
+const notifie = (avant, statut) => changements(avant ? { [cle]: avant } : {}, caseDe(statut)).aNotifier.length === 1;
 
-test('changements : changement notifié ; annulé seulement si quelque chose avait été annoncé', () => {
-  const k = `bort|${J1}`;
-  assert.equal(changements({ [k]: 'possible' }, caseDe('probable')).aNotifier[0].statut, 'probable');
-  assert.equal(changements({ [k]: 'go' }, caseDe('annule')).aNotifier[0].statut, 'annule');
-  assert.equal(changements({}, caseDe('annule')).aNotifier.length, 0);
-  assert.equal(changements({ [k]: 'possible' }, caseDe('aucun')).aNotifier.length, 0);
+test('changements : le rang monte -> notifié', () => {
+  assert.ok(notifie(null, 'possible'));
+  assert.ok(notifie('possible', 'probable'));
+  assert.ok(notifie('doute', 'probable'));
+  assert.ok(notifie('probable', 'go'));
+  assert.ok(notifie(null, 'go'));
+  assert.ok(notifie('annule', 'possible'));
+});
+
+test('changements : Possible <-> Doute silencieux, mais l\'état est mis à jour', () => {
+  assert.ok(!notifie('possible', 'doute'));
+  assert.ok(!notifie('doute', 'possible'));
+  assert.deepEqual(changements({ [cle]: 'possible' }, caseDe('doute')).nouvelEtat, { [cle]: 'doute' });
+});
+
+test('changements : Doute notifié seulement après Probable ou Go', () => {
+  assert.ok(notifie('probable', 'doute'));
+  assert.ok(notifie('go', 'doute'));
+  assert.ok(!notifie(null, 'doute'));
+  assert.ok(!notifie('annule', 'doute'));
+});
+
+test('changements : Annulé seulement après un rang >= 1', () => {
+  for (const avant of ['possible', 'doute', 'probable', 'go']) assert.ok(notifie(avant, 'annule'), avant);
+  assert.ok(!notifie(null, 'annule'));
+});
+
+test('changements : baisse de rang silencieuse', () => {
+  assert.ok(!notifie('go', 'probable'));
+  assert.ok(!notifie('probable', 'possible'));
+  assert.ok(!notifie('possible', 'aucun'));
 });
 
 test('changements : indisponible ne change rien ; les jours passés quittent l\'état', () => {
-  const k = `bort|${J1}`;
-  const r = changements({ [k]: 'probable', 'bort|2020-01-01': 'go' }, caseDe('indisponible'));
+  const r = changements({ [cle]: 'probable', 'bort|2020-01-01': 'go' }, caseDe('indisponible'));
   assert.equal(r.aNotifier.length, 0);
-  assert.deepEqual(r.nouvelEtat, { [k]: 'probable' });
+  assert.deepEqual(r.nouvelEtat, { [cle]: 'probable' });
+});
+
+test('changements : relancé avec le nouvel état, rien ne revient', () => {
+  for (const s of ['go', 'probable', 'possible', 'doute', 'annule']) {
+    const un = changements({ [cle]: 'probable' }, caseDe(s));
+    assert.equal(changements(un.nouvelEtat, caseDe(s)).aNotifier.length, 0, s);
+  }
 });
 
 // ------------------------------------------------------------ réglages
@@ -569,4 +844,9 @@ test('un seuil modifié par réglage change le résultat (rien en dur)', () => {
   const h = heure(L, JOUR, 14, { cape: 50 });
   assert.equal(evaluerHeure(h, c0).etat, 'navigable');
   assert.equal(evaluerHeure(h, { ...c0, profil: strict }).etat, 'non_navigable');
+  // le plafond de marge et le seuil de tendance viennent du profil
+  const p = appliquerReglages(profil, { tendance: { plafond_marge_nd: 1 } });
+  assert.equal(margeJour(sv(J1, 'arome_hd', 15), J1, cl({ profil: p })).marge, 1);
+  const large = appliquerReglages(profil, { tendance: { seuil_nd_par_jour: 5 } });
+  assert.equal(statutJour(exemple(10, 12, 14, 16, 1), J1, cl({ profil: large })).tendance.sens, 'stable');
 });

@@ -4,17 +4,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { bilan, jourLocal } from '../site/src/core.js';
 import {
-  construireUrls, urlBalise, normaliser, normaliserBalise, charger, cacheStockage, DUREES_CACHE_MS,
+  construireUrls, urlBalise, normaliser, normaliserCourant, normaliserHistorique, normaliserBalise,
+  charger, cacheStockage, DUREES_CACHE_MS, MODELES,
 } from '../site/src/openmeteo.js';
 import { profil, lacs as tousLesLacs, FUSEAU, H } from './aide.mjs';
 
 const fixture = (nom) => JSON.parse(readFileSync(new URL(`./fixtures/${nom}.json`, import.meta.url), 'utf8'));
 const lacs = tousLesLacs.filter((l) => l.id === 'aydat' || l.id === 'vichy');
-const det = fixture('openmeteo-deterministe').reponse;
-const ens = fixture('openmeteo-ensemble').reponse;
-const detDst = fixture('openmeteo-deterministe-dst').reponse;
-const ensDst = fixture('openmeteo-ensemble-dst').reponse;
+const courant = fixture('openmeteo-courant').reponse;
+const historique = fixture('openmeteo-historique').reponse;
+const courantDst = fixture('openmeteo-courant-dst').reponse;
 const balise = fixture('openwindmap-balise').reponse;
+const copie = (x) => JSON.parse(JSON.stringify(x));
+
+const NOMS = ['arome_hd', 'arpege', 'icon_eu', 'icon_global', 'ecmwf_ifs', 'gfs', 'gem'];
 
 // Instant d'essai : 9 h UTC du premier jour de la réponse (indépendant de la date d'enregistrement).
 const maintenantDe = (reponse) => {
@@ -24,68 +27,144 @@ const maintenantDe = (reponse) => {
 
 // ---------------------------------------------------------------- URL
 
-test('construireUrls : une requête groupée par source, tous les lacs, nœuds, unixtime, sans timezone', () => {
-  const { deterministe, ensemble } = construireUrls(tousLesLacs, profil);
-  for (const url of [deterministe, ensemble]) {
-    const q = new URL(url).searchParams;
-    assert.equal(q.get('latitude').split(',').length, tousLesLacs.length);
-    assert.equal(q.get('longitude').split(',').length, tousLesLacs.length);
-    assert.equal(q.get('wind_speed_unit'), 'kn');
-    assert.equal(q.get('timeformat'), 'unixtime');
-    assert.equal(q.get('daily'), 'sunrise,sunset');
-    assert.equal(q.has('timezone'), false, 'un seul décalage horaire serait appliqué à toute la réponse');
+test('construireUrls R1 : api forecast, 7 modèles, variables, soleil, portée du profil, nœuds, unixtime, sans timezone', () => {
+  const u = new URL(construireUrls(tousLesLacs, profil).courant);
+  const q = u.searchParams;
+  assert.equal(u.origin + u.pathname, 'https://api.open-meteo.com/v1/forecast');
+  assert.equal(q.get('latitude').split(',').length, tousLesLacs.length);
+  assert.equal(q.get('longitude').split(',').length, tousLesLacs.length);
+  assert.equal(q.get('wind_speed_unit'), 'kn');
+  assert.equal(q.get('timeformat'), 'unixtime');
+  assert.equal(q.has('timezone'), false, 'un seul décalage horaire serait appliqué à toute la réponse');
+  assert.equal(q.get('daily'), 'sunrise,sunset');
+  assert.equal(q.get('forecast_days'), String(profil.previsions.portee_jours), 'jamais en dur');
+  assert.ok(profil.previsions.portee_jours >= 11, 'J+10 inclus');
+  assert.equal(q.get('models'),
+    'meteofrance_arome_france_hd,meteofrance_arpege_europe,icon_eu,icon_global,ecmwf_ifs,gfs_seamless,gem_global');
+  assert.equal(q.get('hourly'),
+    'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cape,weather_code');
+});
+
+test('construireUrls R2 : previous-runs-api, 6 modèles sans AROME, vent et direction previous_day1..7, 7 jours', () => {
+  const u = new URL(construireUrls(tousLesLacs, profil).historique);
+  const q = u.searchParams;
+  assert.equal(u.origin + u.pathname, 'https://previous-runs-api.open-meteo.com/v1/forecast');
+  assert.equal(q.get('models'), 'meteofrance_arpege_europe,icon_eu,icon_global,ecmwf_ifs,gfs_seamless,gem_global');
+  assert.ok(!q.get('models').includes('arome'));
+  const variables = q.get('hourly').split(',');
+  assert.equal(variables.length, 14);
+  for (let n = 1; n <= 7; n += 1) {
+    assert.ok(variables.includes(`wind_speed_10m_previous_day${n}`));
+    assert.ok(variables.includes(`wind_direction_10m_previous_day${n}`));
   }
-  assert.equal(new URL(deterministe).origin + new URL(deterministe).pathname, 'https://api.open-meteo.com/v1/meteofrance');
-  assert.equal(new URL(deterministe).searchParams.get('models'), 'meteofrance_arome_france_hd,meteofrance_arpege_europe');
-  assert.equal(new URL(ensemble).origin + new URL(ensemble).pathname, 'https://ensemble-api.open-meteo.com/v1/ensemble');
-  assert.equal(new URL(ensemble).searchParams.get('models'), 'ecmwf_ifs025,gfs025');
-  assert.equal(new URL(ensemble).searchParams.get('hourly'), 'wind_speed_10m,wind_direction_10m,cape');
+  assert.equal(q.get('forecast_days'), '7');
+  assert.equal(q.get('wind_speed_unit'), 'kn');
+  assert.equal(q.get('timeformat'), 'unixtime');
+  assert.equal(q.has('timezone'), false);
+  assert.equal(q.has('daily'), false);
 });
 
 test('construireUrls : coordonnées dans l\'ordre des lacs, période par options', () => {
-  const q = new URL(construireUrls(lacs, profil).deterministe).searchParams;
-  assert.equal(q.get('latitude'), lacs.map((l) => l.coordonnees.lat).join(','));
-  const p = new URL(construireUrls(lacs, profil, { debut: '2026-10-24', fin: '2026-10-26' }).ensemble).searchParams;
-  assert.equal(p.get('start_date'), '2026-10-24');
-  assert.equal(p.has('forecast_days'), false);
+  const urls = construireUrls(lacs, profil);
+  assert.equal(new URL(urls.courant).searchParams.get('latitude'), lacs.map((l) => l.coordonnees.lat).join(','));
+  assert.equal(new URL(urls.historique).searchParams.get('longitude'), lacs.map((l) => l.coordonnees.lon).join(','));
+  const p = construireUrls(lacs, profil, { debut: '2026-10-24', fin: '2026-10-26' });
+  for (const url of [p.courant, p.historique]) {
+    const q = new URL(url).searchParams;
+    assert.equal(q.get('start_date'), '2026-10-24');
+    assert.equal(q.has('forecast_days'), false);
+  }
+  const court = construireUrls(lacs, profil, { jours: 6, joursHistorique: 4 });
+  assert.equal(new URL(court.courant).searchParams.get('forecast_days'), '6');
+  assert.equal(new URL(court.historique).searchParams.get('forecast_days'), '4');
 });
 
 test('urlBalise', () => {
   assert.equal(urlBalise(2011), 'https://api.openwindmap.org/v1/live/2011');
 });
 
-// ---------------------------------------------------------------- normalisation
+// ---------------------------------------------------------------- normalisation du run courant
 
-test('normaliser : AROME sans code, ARPEGE avec code, epoch ms, un Serie par lac et modèle', () => {
-  const { series, soleil } = normaliser({ deterministe: det }, lacs);
-  assert.equal(series.length, lacs.length * 2);
+test('normaliserCourant : 7 modèles par lac, noms courts, decalage 0, epoch ms, pas de champ membre ni run', () => {
+  const { series, soleil } = normaliserCourant(courant, lacs);
+  assert.equal(series.length, lacs.length * 7);
+  assert.deepEqual(MODELES.map((m) => m.modele), NOMS);
   for (const lac of lacs) {
-    const arome = series.find((s) => s.lac === lac.id && s.modele === 'arome_hd');
-    const arpege = series.find((s) => s.lac === lac.id && s.modele === 'arpege');
-    assert.equal(arome.membre, null);
-    assert.equal(arome.run, null);
-    assert.ok(arome.heures.length >= 72);
-    assert.ok(arome.heures.every((h) => !('code' in h)), 'AROME : champ code omis');
-    assert.ok(arpege.heures.every((h) => 'code' in h));
-    assert.ok(arpege.heures.some((h) => typeof h.code === 'number'));
-    for (const h of arome.heures) {
+    const modeles = series.filter((s) => s.lac === lac.id).map((s) => s.modele);
+    assert.deepEqual(modeles, NOMS);
+  }
+  for (const s of series) {
+    assert.equal(s.decalage, 0);
+    assert.deepEqual(Object.keys(s).sort(), ['decalage', 'heures', 'lac', 'modele']);
+    assert.ok(s.heures.length >= 144);
+    for (const h of s.heures) {
       assert.ok(Number.isInteger(h.t) && h.t > 1.7e12, 'epoch en millisecondes');
-      for (const champ of ['vent', 'rafales', 'dir', 'pluie', 'cape', 'ressenti']) {
-        assert.ok(champ in h);
+      for (const champ of ['vent', 'dir', 'rafales', 'temp', 'pluie']) {
+        assert.ok(champ in h, champ);
         assert.ok(h[champ] === null || typeof h[champ] === 'number');
       }
     }
-    // Les trous au-delà de la portée d'AROME restent null (jamais remplacés).
-    assert.ok(arome.heures.every((h, i, a) => i === 0 || h.t - a[i - 1].t === H));
+    assert.ok(s.heures.every((h, i, a) => i === 0 || h.t - a[i - 1].t === H), 'pas horaire, sans trou');
+    assert.ok(s.heures.some((h) => typeof h.vent === 'number'));
   }
   assert.deepEqual(soleil.map((s) => s.lac), lacs.map((l) => l.id));
 });
 
-test('normaliser : lever et coucher par jour de Paris, lever avant coucher', () => {
-  const { soleil } = normaliser({ deterministe: det }, lacs);
+test('normaliserCourant : les trous au-delà de la portée d\'un modèle restent null (jamais remplacés)', () => {
+  const { series } = normaliserCourant(courant, lacs);
+  const arome = series.find((s) => s.lac === 'aydat' && s.modele === 'arome_hd');
+  const ecmwf = series.find((s) => s.lac === 'aydat' && s.modele === 'ecmwf_ifs');
+  assert.ok(arome.heures.some((h) => h.vent === null), 'AROME s\'arrête avant la fin de la période');
+  assert.ok(ecmwf.heures.every((h) => h.vent !== null), 'ECMWF couvre toute la période');
+  assert.equal(arome.heures[0].vent !== null, true);
+});
+
+test('normaliserCourant : champ d\'orage vide retiré (code d\'AROME, cape de GEM), les autres gardés', () => {
+  const { series } = normaliserCourant(courant, lacs);
+  for (const lac of lacs) {
+    const de = (m) => series.find((s) => s.lac === lac.id && s.modele === m);
+    assert.ok(de('arome_hd').heures.every((h) => !('code' in h)), 'AROME : weather_code toujours null');
+    assert.ok(de('arome_hd').heures.every((h) => 'cape' in h));
+    assert.ok(de('gem').heures.every((h) => !('cape' in h)), 'GEM : cape remplie seulement sur 24-48 h');
+    assert.ok(de('gem').heures.every((h) => 'code' in h && h.code !== null));
+    for (const m of ['arpege', 'icon_eu', 'icon_global', 'ecmwf_ifs', 'gfs']) {
+      assert.ok(de(m).heures.every((h) => 'cape' in h && 'code' in h), m);
+    }
+  }
+});
+
+test('normaliserCourant : champ d’orage retiré seulement si vide sur une fin continue ; un trou isolé le garde', () => {
+  const faux = copie(courant);
+  const e = faux[0].hourly;
+  e.weather_code_meteofrance_arome_france_hd[5] = 3; // un code au début, vide ensuite jusqu'à la fin du vent
+  e.cape_ecmwf_ifs[10] = null; // trou isolé au milieu d'une série de vent complète
+  e.cape_meteofrance_arome_france_hd[4] = null; // trou isolé dans la portée d'AROME
+  const { series } = normaliserCourant(faux, lacs);
+  const aydat = (m) => series.find((s) => s.lac === lacs[0].id && s.modele === m);
+  assert.ok(aydat('arome_hd').heures.every((h) => !('code' in h)), 'AROME : code vide jusqu’à la fin du vent, retiré');
+  assert.ok(aydat('ecmwf_ifs').heures.every((h) => 'cape' in h), 'ECMWF : trou isolé, champ gardé');
+  assert.equal(aydat('ecmwf_ifs').heures[10].cape, null, 'l’heure reste indéterminée');
+  assert.ok(aydat('arome_hd').heures.every((h) => 'cape' in h), 'AROME : trou isolé de cape, champ gardé');
+  assert.equal(aydat('arome_hd').heures[4].cape, null);
+  assert.ok(aydat('gfs').heures.every((h) => 'cape' in h), 'les autres séries ne sont pas touchées');
+  // Dernière heure du vent sans cape : fin de série vide, champ retiré.
+  const fin = copie(courant);
+  fin[0].hourly.cape_ecmwf_ifs[fin[0].hourly.cape_ecmwf_ifs.length - 1] = null;
+  assert.ok(normaliserCourant(fin, lacs).series.find((s) => s.lac === lacs[0].id && s.modele === 'ecmwf_ifs').heures.every((h) => !('cape' in h)));
+});
+
+test('normaliserCourant : cape à 0 valide (jamais traitée comme un trou)', () => {
+  const faux = copie(courant);
+  faux[0].hourly.cape_ecmwf_ifs.fill(0);
+  const s = normaliserCourant(faux, lacs).series.find((x) => x.lac === lacs[0].id && x.modele === 'ecmwf_ifs');
+  assert.ok(s.heures.every((h) => h.cape === 0));
+});
+
+test('normaliserCourant : lever et coucher par jour de Paris, 10 jours, lever avant coucher', () => {
+  const { soleil } = normaliserCourant(courant, lacs);
   for (const s of soleil) {
     const jours = Object.keys(s.jours);
-    assert.ok(jours.length >= 3);
+    assert.ok(jours.length >= 6);
     for (const [jour, v] of Object.entries(s.jours)) {
       assert.ok(v.lever < v.coucher);
       assert.equal(jourLocal(v.lever, FUSEAU), jour);
@@ -94,70 +173,84 @@ test('normaliser : lever et coucher par jour de Paris, lever avant coucher', () 
   }
 });
 
-test('normaliser : ensembles, 5 membres par modèle et par lac, contrôle = membre 0', () => {
-  const { series } = normaliser({ ensemble: ens }, lacs);
-  for (const lac of lacs) {
-    for (const modele of ['ecmwf_ens', 'gfs_ens']) {
-      const membres = series.filter((s) => s.lac === lac.id && s.modele === modele).map((s) => s.membre);
-      assert.deepEqual(membres, [0, 1, 2, 3, 4]);
-    }
-  }
-  const s = series[0];
-  assert.deepEqual(Object.keys(s.heures[0]).sort(), ['cape', 'dir', 't', 'vent']);
-  assert.ok(s.heures.every((h) => typeof h.vent === 'number'));
-});
-
-test('normaliser : déterministe et ensembles ensemble, le soleil du déterministe prime', () => {
-  const seul = normaliser({ deterministe: det }, lacs).soleil[0];
-  const { series, soleil } = normaliser({ deterministe: det, ensemble: ens }, lacs);
-  assert.equal(series.length, lacs.length * (2 + 10));
-  const premier = Object.keys(seul.jours)[0];
-  assert.deepEqual(soleil[0].jours[premier], seul.jours[premier]);
-});
-
-test('normaliser : source absente ignorée, nombre de lieux incohérent refusé', () => {
-  assert.deepEqual(normaliser({}, lacs), { series: [], soleil: [] });
-  assert.throws(() => normaliser({ deterministe: det }, [lacs[0]]), /lieu/);
-});
-
-test('normaliser : un seul lieu (objet et non tableau)', () => {
-  const { series } = normaliser({ deterministe: det[0] }, [lacs[0]]);
-  assert.equal(series.length, 2);
-});
-
-test('normaliser : unité du vent autre que les nœuds refusée', () => {
-  const faux = JSON.parse(JSON.stringify(det));
-  faux[0].hourly_units.wind_speed_10m_meteofrance_arpege_europe = 'km/h';
-  assert.throws(() => normaliser({ deterministe: faux }, lacs), /unité du vent/);
-});
-
-test('normaliser : null conservé, valeur invalide devient null', () => {
-  const copie = JSON.parse(JSON.stringify(det));
-  copie[0].hourly.wind_speed_10m_meteofrance_arpege_europe[3] = null;
-  copie[0].hourly.wind_gusts_10m_meteofrance_arpege_europe[3] = 'x';
-  const { series } = normaliser({ deterministe: copie }, lacs);
-  const h = series.find((s) => s.lac === lacs[0].id && s.modele === 'arpege').heures[3];
+test('normaliserCourant : un lieu et non un tableau, nombre de lieux incohérent refusé, valeur invalide = null', () => {
+  assert.equal(normaliserCourant(courant[0], [lacs[0]]).series.length, 7);
+  assert.throws(() => normaliserCourant(courant, [lacs[0]]), /lieu/);
+  const faux = copie(courant);
+  faux[0].hourly.wind_speed_10m_icon_eu[3] = null;
+  faux[0].hourly.wind_gusts_10m_icon_eu[3] = 'x';
+  const h = normaliserCourant(faux, lacs).series.find((s) => s.lac === lacs[0].id && s.modele === 'icon_eu').heures[3];
   assert.equal(h.vent, null);
   assert.equal(h.rafales, null);
 });
 
-test('normaliser : AROME garde code s\'il devient fourni', () => {
-  const copie = JSON.parse(JSON.stringify(det));
-  copie[0].hourly.weather_code_meteofrance_arome_france_hd[5] = 3;
-  const { series } = normaliser({ deterministe: copie }, lacs);
-  const arome = series.find((s) => s.lac === lacs[0].id && s.modele === 'arome_hd');
-  assert.ok(arome.heures.every((h) => 'code' in h));
-  assert.equal(arome.heures[5].code, 3);
+test('normaliserCourant : unité du vent autre que les nœuds refusée', () => {
+  const faux = copie(courant);
+  faux[0].hourly_units.wind_speed_10m_icon_eu = 'km/h';
+  assert.throws(() => normaliserCourant(faux, lacs), /unité du vent/);
 });
 
 test('changement d\'heure (25-10-2026) : 25 heures le jour même, soleil du jour présent', () => {
-  const { series, soleil } = normaliser({ deterministe: detDst }, lacs);
+  const { series, soleil } = normaliserCourant(courantDst, lacs);
   const arome = series.find((s) => s.lac === 'aydat' && s.modele === 'arome_hd');
-  assert.equal(arome.heures.filter((h) => jourLocal(h.t, FUSEAU) === '2026-10-25').length, 25);
-  assert.ok(soleil[0].jours['2026-10-25']);
-  assert.ok(arome.heures.filter((h) => jourLocal(h.t, FUSEAU) === '2026-10-25').every((h) => h.vent !== null));
-  const v = soleil[0].jours['2026-10-25'];
-  assert.equal(jourLocal(v.coucher, FUSEAU), '2026-10-25');
+  const jour = arome.heures.filter((h) => jourLocal(h.t, FUSEAU) === '2026-10-25');
+  assert.equal(jour.length, 25);
+  assert.ok(jour.every((h) => h.vent !== null));
+  assert.equal(jourLocal(soleil[0].jours['2026-10-25'].coucher, FUSEAU), '2026-10-25');
+});
+
+// ---------------------------------------------------------------- normalisation de l'historique
+
+test('normaliserHistorique : une série par lac, modèle et décalage brut, vent et direction seulement', () => {
+  const { series } = normaliserHistorique(historique, lacs);
+  assert.ok(series.every((s) => s.modele !== 'arome_hd'), 'pas d\'historique AROME');
+  for (const s of series) {
+    assert.deepEqual(Object.keys(s).sort(), ['decalage', 'heures', 'lac', 'modele']);
+    assert.ok(Number.isInteger(s.decalage) && s.decalage >= 1 && s.decalage <= 7);
+    assert.ok(s.heures.length >= 96);
+    assert.deepEqual(Object.keys(s.heures[0]).sort(), ['dir', 't', 'vent']);
+    assert.ok(Number.isInteger(s.heures[0].t) && s.heures[0].t > 1.7e12);
+  }
+  // Décalages réellement disponibles par modèle (constat du 2026-12-03) : les séries vides sont omises.
+  const decalages = (lac, m) => series.filter((s) => s.lac === lac && s.modele === m).map((s) => s.decalage);
+  for (const lac of lacs) {
+    assert.deepEqual(decalages(lac.id, 'arpege'), [1, 2, 3]);
+    assert.deepEqual(decalages(lac.id, 'icon_eu'), [1, 2, 3, 4]);
+    assert.deepEqual(decalages(lac.id, 'icon_global'), [1, 2, 3, 4, 5, 6]);
+    for (const m of ['ecmwf_ifs', 'gfs', 'gem']) assert.deepEqual(decalages(lac.id, m), [1, 2, 3, 4, 5, 6, 7]);
+  }
+});
+
+test('normaliserHistorique : le décalage est celui de l\'API, sans correspondance jour ; la recopie est conservée telle quelle', () => {
+  // Constat du 2026-12-03 : previous_dayN recopie le run courant quand T - N jours est futur.
+  // openmeteo.js ne filtre rien : core.js écarte les décalages N <= k. À la fin de la période,
+  // previous_day1 et le run courant (même modèle) sont donc identiques.
+  const h = normaliserHistorique(historique, lacs).series.find((s) => s.lac === 'aydat' && s.modele === 'ecmwf_ifs' && s.decalage === 1);
+  const c = normaliserCourant(courant, lacs).series.find((s) => s.lac === 'aydat' && s.modele === 'ecmwf_ifs');
+  const parT = new Map(c.heures.map((x) => [x.t, x.vent]));
+  const derniere = h.heures[h.heures.length - 1];
+  assert.equal(derniere.vent, parT.get(derniere.t));
+  assert.ok(h.heures.some((x) => x.vent !== parT.get(x.t)), 'mais le début diffère du run courant');
+});
+
+test('normaliserHistorique : séries sans aucune valeur omises, valeur invalide = null, unité refusée', () => {
+  const faux = copie(historique);
+  faux[0].hourly.wind_speed_10m_previous_day2_gem_global.fill(null);
+  faux[0].hourly.wind_direction_10m_previous_day1_gfs_seamless[4] = 'x';
+  const { series } = normaliserHistorique(faux, lacs);
+  const de = (lac, m) => series.filter((s) => s.lac === lac && s.modele === m).map((s) => s.decalage);
+  assert.deepEqual(de(lacs[0].id, 'gem'), [1, 3, 4, 5, 6, 7]);
+  assert.equal(series.find((s) => s.lac === lacs[0].id && s.modele === 'gfs' && s.decalage === 1).heures[4].dir, null);
+  faux[0].hourly_units.wind_speed_10m_previous_day1_gfs_seamless = 'km/h';
+  assert.throws(() => normaliserHistorique(faux, lacs), /unité du vent/);
+});
+
+test('normaliser : courant et historique ensemble ; source absente ignorée', () => {
+  const { series, soleil } = normaliser({ courant, historique }, lacs);
+  assert.ok(series.some((s) => s.decalage === 0) && series.some((s) => s.decalage > 0));
+  assert.equal(soleil.length, lacs.length);
+  assert.deepEqual(normaliser({}, lacs), { series: [], soleil: [] });
+  assert.ok(normaliser({ courant }, lacs).series.every((s) => s.decalage === 0));
 });
 
 // ---------------------------------------------------------------- balise
@@ -172,10 +265,10 @@ test('normaliserBalise : km/h convertis en nœuds, date ISO en ms', () => {
 });
 
 test('normaliserBalise : station éteinte, mesure absente ou réponse vide = null', () => {
-  const eteinte = JSON.parse(JSON.stringify(balise));
+  const eteinte = copie(balise);
   eteinte.data.status.state = 'off';
   assert.equal(normaliserBalise(eteinte, 'vichy'), null);
-  const sans = JSON.parse(JSON.stringify(balise));
+  const sans = copie(balise);
   sans.data.measurements.wind_speed_avg = null;
   assert.equal(normaliserBalise(sans, 'vichy'), null);
   assert.equal(normaliserBalise({}, 'vichy'), null);
@@ -183,33 +276,30 @@ test('normaliserBalise : station éteinte, mesure absente ou réponse vide = nul
 });
 
 // ---------------------------------------------------------------- parcours complet vers core.bilan
+// Le format de bilan est celui de la refonte (statuts go, probable, possible, doute, annule, aucun,
+// indisponible) ; ce test suit le contrat de docs/refonte-tendances.md.
 
-const STATUTS = ['go', 'probable', 'possible', 'annule', 'aucun', 'indisponible'];
+const STATUTS = ['go', 'probable', 'possible', 'doute', 'annule', 'aucun', 'indisponible'];
 
-test('fixtures -> core.bilan : aucune erreur, statuts valides, jour J évalué', () => {
-  const { series, soleil } = normaliser({ deterministe: det, ensemble: ens }, lacs);
+test('fixtures réelles -> core.bilan : aucune erreur, statuts valides, jour J évalué', () => {
+  const { series, soleil } = normaliser({ courant, historique }, lacs);
   const balises = [normaliserBalise(balise, 'vichy')];
-  const maintenant = maintenantDe(det);
-  const b = bilan({ lacs, profil, series, soleil, balises, maintenant });
+  const b = bilan({ lacs, profil, series, soleil, balises, maintenant: maintenantDe(courant) });
   assert.equal(b.lacs.length, lacs.length);
   for (const lac of b.lacs) {
-    assert.equal(lac.cases.length, profil.previsions.ensemble_portee_jours);
+    assert.ok(lac.cases.length > 0);
     for (const c of lac.cases) assert.ok(STATUTS.includes(c.statut), `${lac.id} ${c.jour} : ${c.statut}`);
-    // Jour J : AROME et ARPEGE couvrent la journée, ce n'est donc jamais « indisponible ».
+    // Jour J : AROME, ARPEGE et les autres couvrent la journée, ce n'est jamais « indisponible ».
     assert.notEqual(lac.cases[0].statut, 'indisponible', `${lac.id} jour J`);
-    assert.ok(['arome_hd', 'arpege'].includes(lac.cases[0].modele));
   }
 });
 
 test('fixtures -> core.bilan : jour du changement d\'heure, sans erreur', () => {
-  const { series, soleil } = normaliser({ deterministe: detDst, ensemble: ensDst }, lacs);
-  const maintenant = Date.parse('2026-10-25T06:00:00Z');
-  const b = bilan({ lacs, profil, series, soleil, balises: [], maintenant });
+  const { series, soleil } = normaliser({ courant: courantDst }, lacs);
+  const b = bilan({ lacs, profil, series, soleil, balises: [], maintenant: Date.parse('2026-10-25T06:00:00Z') });
   for (const lac of b.lacs) {
     assert.equal(lac.cases[0].jour, '2026-10-25');
     for (const c of lac.cases) assert.ok(STATUTS.includes(c.statut));
-    // Ensembles tout à null : indisponibles, jamais navigables.
-    assert.ok(!['possible'].includes(lac.cases[2].statut));
   }
 });
 
@@ -223,70 +313,135 @@ function fetchSimule(table, appels = []) {
     const r = table[cle];
     if (r instanceof Error) throw r;
     if (typeof r === 'number') return { ok: false, status: r, json: async () => ({}) };
-    return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(r)) };
+    return { ok: true, status: 200, json: async () => copie(r) };
   };
 }
 const memoire = () => {
   const m = new Map();
-  return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => { m.set(k, v); }, taille: () => m.size };
+  return { get: (k) => (m.has(k) ? m.get(k) : null), set: (k, v) => { m.set(k, v); }, cles: () => [...m.keys()].sort() };
 };
-const TABLE = {
-  'https://api.open-meteo.com/': det,
-  'https://ensemble-api.open-meteo.com/': ens,
-  'https://api.openwindmap.org/': balise,
-};
+const URL_R1 = 'https://api.open-meteo.com/';
+const URL_R2 = 'https://previous-runs-api.open-meteo.com/';
+const TABLE = { [URL_R1]: courant, [URL_R2]: historique, 'https://api.openwindmap.org/': balise };
 const t0 = Date.parse('2026-12-02T09:00:00Z');
+const compte = (appels, debut) => appels.filter((u) => u.startsWith(debut)).length;
 
-test('charger : tout réussit, horodatage par source, aucune erreur', async () => {
+test('charger : tout réussit, séries des deux sources, horodatage par source, aucune erreur', async () => {
   const r = await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache: null, maintenant: t0 });
-  assert.equal(r.series.length, lacs.length * 12);
+  assert.ok(r.series.some((s) => s.decalage === 0) && r.series.some((s) => s.decalage > 0));
+  assert.equal(r.series.filter((s) => s.decalage === 0).length, lacs.length * 7);
   assert.equal(r.soleil.length, lacs.length);
   assert.deepEqual(r.balises.map((b) => b.lac), ['vichy']);
   assert.deepEqual(r.meta.erreurs, []);
-  assert.deepEqual(r.meta.horodatage, { deterministe: t0, ensemble: t0, balises: t0 });
+  assert.equal(r.meta.historiqueIndisponible, false);
+  assert.deepEqual(r.meta.horodatage, { courant: t0, historique: t0, balises: t0 });
 });
 
 test('charger : un appel groupé par source, une requête de balise par lac équipé', async () => {
   const appels = [];
   await charger({ lacs, profil, fetchFn: fetchSimule(TABLE, appels), cache: null, maintenant: t0 });
   assert.equal(appels.length, 3);
-  assert.equal(appels.filter((u) => u.includes('open-meteo.com')).length, 2);
+  assert.equal(compte(appels, URL_R1), 1);
+  assert.equal(compte(appels, URL_R2), 1);
+  assert.equal(compte(appels, 'https://api.openwindmap.org/'), 1);
 });
 
-test('charger : le cache évite les appels, puis expire selon la source', async () => {
+test('charger : cache à clé fixe par source, URL rangée dans l\'entrée', async () => {
+  const cache = memoire();
+  await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache, maintenant: t0 });
+  const id = lacs.find((l) => l.balise).balise.id;
+  assert.deepEqual(cache.cles(), ['balise:' + id, 'courant', 'historique'].sort());
+  const urls = construireUrls(lacs, profil);
+  assert.equal(cache.get('courant').url, urls.courant);
+  assert.equal(cache.get('historique').url, urls.historique);
+  assert.equal(cache.get('balise:' + id).url, urlBalise(id));
+  assert.equal(cache.get('courant').t, t0);
+});
+
+test('charger : le cache évite les appels, puis expire selon la source (3 h, 6 h, 10 min)', async () => {
+  assert.deepEqual(DUREES_CACHE_MS, { courant: 3 * 3600000, historique: 6 * 3600000, balise: 600000 });
   const cache = memoire();
   const appels = [];
   const fetchFn = fetchSimule(TABLE, appels);
   await charger({ lacs, profil, fetchFn, cache, maintenant: t0 });
-  assert.equal(appels.length, 3);
   // 5 minutes plus tard : tout vient du cache.
   const r2 = await charger({ lacs, profil, fetchFn, cache, maintenant: t0 + 5 * 60000 });
   assert.equal(appels.length, 3);
-  assert.equal(r2.meta.horodatage.deterministe, t0, 'horodatage = instant d\'obtention des données');
-  assert.equal(r2.series.length, lacs.length * 12);
-  // 1 h plus tard : balise périmée (10 min), modèles encore valides (3 h et 6 h).
+  assert.equal(r2.meta.horodatage.courant, t0, 'horodatage = instant d\'obtention des données');
+  assert.equal(r2.series.filter((s) => s.decalage === 0).length, lacs.length * 7);
+  // 1 h plus tard : seule la balise est périmée.
   await charger({ lacs, profil, fetchFn, cache, maintenant: t0 + 3600000 });
-  assert.equal(appels.length, 4);
-  assert.ok(appels[3].includes('openwindmap'));
-  // 4 h plus tard : déterministe périmé (3 h), ensemble encore valide (6 h).
+  assert.deepEqual(appels.slice(3).map((u) => new URL(u).host), ['api.openwindmap.org']);
+  // 4 h plus tard : le courant est périmé (3 h), l'historique encore valide (6 h).
+  const avant = appels.length;
   await charger({ lacs, profil, fetchFn, cache, maintenant: t0 + 4 * 3600000 });
-  const apres = appels.slice(4);
-  assert.ok(apres.some((u) => u.includes('api.open-meteo.com')));
-  assert.ok(!apres.some((u) => u.includes('ensemble-api')));
-  assert.deepEqual(DUREES_CACHE_MS, { deterministe: 3 * 3600000, ensemble: 6 * 3600000, balise: 600000 });
+  const apres = appels.slice(avant);
+  assert.equal(compte(apres, URL_R1), 1);
+  assert.equal(compte(apres, URL_R2), 0);
+  // 7 h plus tard : tout est périmé.
+  const avant2 = appels.length;
+  await charger({ lacs, profil, fetchFn, cache, maintenant: t0 + 7 * 3600000 });
+  assert.equal(compte(appels.slice(avant2), URL_R2), 1);
 });
 
-test('charger : une source en échec est signalée, les autres passent, rien n\'est inventé', async () => {
-  const table = { ...TABLE, 'https://ensemble-api.open-meteo.com/': 503 };
+test('charger : une URL différente rend l\'entrée de cache périmée', async () => {
+  const cache = memoire();
+  cache.set('courant', { t: t0, url: 'https://api.open-meteo.com/v1/forecast?ancienne=1', donnees: courant });
+  const appels = [];
+  await charger({ lacs, profil, fetchFn: fetchSimule(TABLE, appels), cache, maintenant: t0 + 60000 });
+  assert.equal(compte(appels, URL_R1), 1);
+  assert.equal(cache.get('courant').url, construireUrls(lacs, profil).courant);
+});
+
+test('charger : une entrée de cache illisible est ignorée (retour au réseau)', async () => {
+  const cache = memoire();
+  cache.set('courant', { t: t0, url: construireUrls(lacs, profil).courant, donnees: { n: 'importe quoi' } });
+  const appels = [];
+  const r = await charger({ lacs, profil, fetchFn: fetchSimule(TABLE, appels), cache, maintenant: t0 + 60000 });
+  assert.equal(compte(appels, URL_R1), 1);
+  assert.deepEqual(r.meta.erreurs, []);
+});
+
+test('charger : purge les anciennes clés « quand-rider:http… » au démarrage, garde les autres', async () => {
+  const m = new Map([
+    ['quand-rider:https://api.open-meteo.com/v1/meteofrance?x=1', '{}'],
+    ['quand-rider:https://ensemble-api.open-meteo.com/v1/ensemble?x=1', '{}'],
+    ['quand-rider:https://api.openwindmap.org/v1/live/2011', '{}'],
+    ['quand-rider.reglages', '{"version":2}'],
+    ['autre:http-chose', 'x'],
+  ]);
+  const stockage = {
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, v); },
+    removeItem: (k) => { m.delete(k); },
+  };
+  await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache: cacheStockage(stockage), maintenant: t0 });
+  assert.deepEqual([...m.keys()].filter((k) => k.startsWith('quand-rider:http')), []);
+  assert.ok(m.has('quand-rider.reglages'));
+  assert.ok(m.has('autre:http-chose'));
+  assert.ok(m.has('quand-rider:courant') && m.has('quand-rider:historique'));
+});
+
+test('charger : échec de l\'historique signalé à part, le courant passe, aucune tendance inventée', async () => {
+  const table = { ...TABLE, [URL_R2]: 503 };
   const r = await charger({ lacs, profil, fetchFn: fetchSimule(table), cache: null, maintenant: t0 });
-  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['ensemble']);
+  assert.equal(r.meta.historiqueIndisponible, true);
+  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['historique']);
   assert.match(r.meta.erreurs[0].message, /503/);
-  assert.equal(r.meta.horodatage.ensemble, null);
-  assert.ok(r.series.every((s) => s.modele === 'arome_hd' || s.modele === 'arpege'));
-  assert.equal(r.series.length, lacs.length * 2);
-  // Sans ensemble, un jour lointain est indisponible (pas d'estimation).
-  const b = bilan({ lacs, profil, series: r.series, soleil: r.soleil, balises: r.balises, maintenant: t0 });
-  assert.equal(b.lacs[0].cases[profil.previsions.ensemble_portee_jours - 1].statut, 'indisponible');
+  assert.equal(r.meta.horodatage.historique, null);
+  assert.equal(r.meta.horodatage.courant, t0);
+  assert.ok(r.series.length > 0 && r.series.every((s) => s.decalage === 0));
+});
+
+test('charger : échec du courant signalé, l\'historique ne suffit pas à fournir des séries courantes', async () => {
+  const table = { ...TABLE, [URL_R1]: new Error('hors ligne') };
+  const r = await charger({ lacs, profil, fetchFn: fetchSimule(table), cache: null, maintenant: t0 });
+  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['courant']);
+  assert.equal(r.meta.historiqueIndisponible, false);
+  assert.deepEqual(r.soleil, []);
+  assert.ok(r.series.every((s) => s.decalage > 0));
 });
 
 test('charger : balise en échec (réseau coupé) signalée sans casser les prévisions', async () => {
@@ -295,17 +450,17 @@ test('charger : balise en échec (réseau coupé) signalée sans casser les pré
   assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['balise:vichy']);
   assert.deepEqual(r.balises, []);
   assert.equal(r.meta.horodatage.balises, null);
-  assert.equal(r.series.length, lacs.length * 12);
+  assert.equal(r.series.filter((s) => s.decalage === 0).length, lacs.length * 7);
 });
 
 test('charger : réponse inexploitable (unité) = source en erreur, jamais mise en cache', async () => {
-  const faux = JSON.parse(JSON.stringify(det));
+  const faux = copie(courant);
   faux[0].hourly_units.wind_speed_10m_meteofrance_arome_france_hd = 'km/h';
   const cache = memoire();
-  const r = await charger({ lacs, profil, fetchFn: fetchSimule({ ...TABLE, 'https://api.open-meteo.com/': faux }), cache, maintenant: t0 });
-  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['deterministe']);
-  assert.equal(r.meta.horodatage.deterministe, null);
-  assert.equal(cache.get(construireUrls(lacs, profil).deterministe), null, 'réponse invalide non conservée');
+  const r = await charger({ lacs, profil, fetchFn: fetchSimule({ ...TABLE, [URL_R1]: faux }), cache, maintenant: t0 });
+  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['courant']);
+  assert.equal(r.meta.horodatage.courant, null);
+  assert.equal(cache.get('courant'), null, 'réponse invalide non conservée');
 });
 
 test('cacheStockage : JSON, tolère un stockage défaillant', () => {
@@ -316,8 +471,9 @@ test('cacheStockage : JSON, tolère un stockage défaillant', () => {
   c.set('x', { a: 1 });
   assert.deepEqual(c.get('x'), { a: 1 });
   assert.ok(m.has('p:x'));
-  const casse = { getItem() { throw new Error('refusé'); }, setItem() { throw new Error('quota'); } };
+  const casse = { getItem() { throw new Error('refusé'); }, setItem() { throw new Error('quota'); }, key() { throw new Error('refusé'); }, get length() { throw new Error('refusé'); } };
   const c2 = cacheStockage(casse);
   assert.equal(c2.get('x'), null);
   assert.doesNotThrow(() => c2.set('x', 1));
+  assert.doesNotThrow(() => c2.purger());
 });

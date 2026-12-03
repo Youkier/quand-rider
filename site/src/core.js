@@ -1,13 +1,14 @@
-// core.js : toutes les règles de calcul de Quand Rider (heures navigables, créneaux, note,
-// probabilité d'ensemble, statuts, recommandation, anti-spam).
+// core.js : toutes les règles de calcul de Quand Rider (heures navigables, créneaux, note, marges et
+// tendances par modèle, statuts, recommandation, anti-spam).
 // Module pur : aucun import, aucun fetch, aucun accès au DOM, jamais Date.now()
 // (l'instant courant est passé en paramètre `maintenant`, en millisecondes).
 // Il tourne dans le navigateur et sous Node. Tous les seuils viennent du profil (profile.json
 // et réglages du visiteur) ; seules des constantes de calendrier sont codées ici.
 //
 // Formes d'entrée (produites par openmeteo.js) :
-//   Serie  = { lac, modele:"arome_hd"|"arpege"|"ecmwf_ens"|"gfs_ens", membre:null|entier, run:ms|null,
-//              heures:[{ t:ms, vent:nd, rafales:nd, dir:deg, pluie:mm, cape:J/kg, code:wmo, ressenti:°C }] }
+//   Serie  = { lac, modele:"arome_hd"|"arpege"|"icon_eu"|"icon_global"|"ecmwf_ifs"|"gfs"|"gem",
+//              decalage:0|1..7, heures:[{ t:ms, vent:nd, dir:deg, rafales?:nd, pluie?:mm, cape?:J/kg, code?:wmo, temp?:°C }] }
+//            decalage 0 = run courant ; N = run d'il y a N jours (previous_dayN, vent et direction seulement).
 //            valeur null = indisponible ; champ ABSENT = non fourni par ce modèle (AROME : pas de `code`).
 //   Soleil = { lac, jours:{ "AAAA-MM-JJ":{ lever:ms, coucher:ms } } }
 //   Balise = { lac, t:ms, vent:nd, dir:deg } | null
@@ -335,35 +336,149 @@ export function meilleurCreneau(serie, jour, ctx) {
   return analyserJour(serie, jour, ctx).creneau;
 }
 
-// ---------------------------------------------------------------- ensembles
+// ---------------------------------------------------------------- marges et tendance
 
 /**
- * Probabilité d'un créneau navigable : part des membres valides (jour entièrement évaluable)
- * qui donnent un créneau, ECMWF et GFS à voix égale membre par membre. Si les membres valides
- * sont moins nombreux que membres_valides_min_pct du total, la probabilité est indisponible (pct null).
+ * Distance signée du vent moyen à la plage navigable : positive dans une plage (distance au bord le
+ * plus proche), négative en dehors (distance à la plage la plus proche). Les plages des ailes qui se
+ * touchent ou se chevauchent sont réunies (12-18 et 18-25 nd = 12-25 nd) ; un trou entre ailes
+ * compte comme « dehors ». Vent inconnu : null.
  */
-export function probabilite(seriesMembres, jour, ctx) {
-  const parModele = {};
-  let valides = 0;
-  let avecCreneau = 0;
-  for (const m of seriesMembres) {
-    const pm = parModele[m.modele] || (parModele[m.modele] = { avecCreneau: 0, valides: 0, total: 0, pct: null });
-    pm.total++;
-    const a = analyserJour(m, jour, ctx);
-    if (!a.couvert) continue;
-    pm.valides++;
-    valides++;
-    if (a.creneau) { pm.avecCreneau++; avecCreneau++; }
+export function distanceSignee(vent, ailes) {
+  if (!estNombre(vent) || !Array.isArray(ailes) || !ailes.length) return null;
+  const plages = ailes.map((a) => [a.vent_min_nd, a.vent_max_nd]).sort((a, b) => a[0] - b[0]);
+  const reunies = [];
+  for (const [bas, haut] of plages) {
+    const derniere = reunies[reunies.length - 1];
+    if (derniere && bas <= derniere[1]) derniere[1] = Math.max(derniere[1], haut);
+    else reunies.push([bas, haut]);
   }
-  for (const pm of Object.values(parModele)) pm.pct = pm.valides ? (100 * pm.avecCreneau) / pm.valides : null;
-  const total = seriesMembres.length;
-  const assez = total > 0 && valides > 0 && (100 * valides) / total >= ctx.profil.statuts.membres_valides_min_pct;
-  return { pct: assez ? (100 * avecCreneau) / valides : null, avecCreneau, valides, total, parModele };
+  return Math.max(...reunies.map(([bas, haut]) => Math.min(vent - bas, haut - vent)));
+}
+
+// Heures de jour (début d'heure, en ms) attendues pour un jour : de la première heure pleine après le
+// lever jusqu'au coucher ; le jour J, seulement l'heure en cours et les suivantes. null si soleil inconnu.
+function heuresDeJour(jour, ctx) {
+  const s = ctx.soleil && ctx.soleil.jours && ctx.soleil.jours[jour];
+  if (!s || !estNombre(s.lever) || !estNombre(s.coucher)) return null;
+  const { maintenant } = ctx;
+  const estJ = estNombre(maintenant) && jourLocal(maintenant, ctx.profil.fuseau) === jour;
+  const hs = [];
+  for (let t = Math.ceil(s.lever / HEURE_MS) * HEURE_MS; t <= s.coucher; t += HEURE_MS) {
+    if (!estJ || t + HEURE_MS > maintenant) hs.push(t);
+  }
+  return hs;
+}
+
+/**
+ * Marge d'un jour pour une série : meilleure fenêtre de `creneau.duree_min_h` heures consécutives de
+ * jour, toutes en secteur favorable ; marge = distanceSignee du vent moyen de la fenêtre, bornée à
+ * ± tendance.plafond_marge_nd. L'orage est ignoré (pas de CAPE dans l'historique).
+ * Aucune fenêtre en secteur : -plafond. Jour non couvert (heure absente, vent ou direction null) : null.
+ * `debutImpose` (ms) : fenêtre imposée (jour J : même fenêtre horaire pour tous les runs) ; si la
+ * direction y sort du secteur, la marge est -plafond.
+ * Résultat : { marge, debut, vent } (debut et vent null s'il n'y a aucune fenêtre) ou null.
+ */
+export function margeJour(serie, jour, ctx, debutImpose = null) {
+  const { profil, lac } = ctx;
+  const attendues = heuresDeJour(jour, ctx);
+  if (!attendues || !serie || !lac) return null;
+  const parT = new Map(serie.heures.map((h) => [h.t, h]));
+  const duree = profil.creneau.duree_min_h;
+  const plafond = profil.tendance.plafond_marge_nd;
+  const bornee = (x) => Math.min(plafond, Math.max(-plafond, x));
+  const lisible = (h) => h && estNombre(h.vent) && estNombre(h.dir);
+  const fenetre = (t0) => {
+    const hs = [];
+    for (let i = 0; i < duree; i++) {
+      const h = parT.get(t0 + i * HEURE_MS);
+      if (!lisible(h)) return null;
+      hs.push(h);
+    }
+    return hs;
+  };
+  const enSecteur = (hs) => hs.every((h) => dansSecteurs(h.dir, lac.secteurs, profil.direction.tolerance_deg));
+  const vue = (hs, debut) => {
+    const vent = moyenne(hs.map((h) => h.vent));
+    return { brute: distanceSignee(vent, profil.ailes), debut, vent };
+  };
+
+  if (estNombre(debutImpose)) {
+    const hs = fenetre(debutImpose);
+    if (!hs) return null;
+    if (!enSecteur(hs)) return { marge: -plafond, debut: debutImpose, vent: moyenne(hs.map((h) => h.vent)) };
+    const v = vue(hs, debutImpose);
+    return { marge: bornee(v.brute), debut: v.debut, vent: v.vent };
+  }
+
+  if (!attendues.every((t) => lisible(parT.get(t)))) return null;
+  let meilleure = null;
+  for (let i = 0; i + duree <= attendues.length; i++) {
+    const hs = fenetre(attendues[i]);
+    if (!hs || !enSecteur(hs)) continue;
+    const v = vue(hs, attendues[i]);
+    if (!meilleure || v.brute > meilleure.brute) meilleure = v;
+  }
+  if (!meilleure) return { marge: -plafond, debut: null, vent: null };
+  return { marge: bornee(meilleure.brute), debut: meilleure.debut, vent: meilleure.vent };
+}
+
+/**
+ * Pente d'un modèle en nœuds par jour : (m0 - mj) / j, avec j le plus ancien run disponible parmi
+ * ceux des `joursCompares` derniers jours. `marges` : tableau ou objet indexé 0 (aujourd'hui) à 3.
+ * null si la marge actuelle ou tout l'historique manque.
+ */
+export function penteModele(marges, joursCompares) {
+  const m0 = marges[0];
+  if (!estNombre(m0)) return null;
+  for (let j = Math.min(3, joursCompares); j >= 1; j--) {
+    if (estNombre(marges[j])) return (m0 - marges[j]) / j;
+  }
+  return null;
+}
+
+/**
+ * Tendance : moyenne des pentes disponibles (null écartées) ; hausse si >= +seuil, baisse si <= -seuil
+ * (bornes incluses), sinon stable. Aucune pente : { pente: null, sens: null }.
+ */
+export function tendance(pentes, seuil) {
+  const ok = pentes.filter(estNombre);
+  if (!ok.length) return { pente: null, sens: null };
+  const pente = moyenne(ok);
+  const sens = pente >= seuil ? 'hausse' : pente <= -seuil ? 'baisse' : 'stable';
+  return { pente, sens };
+}
+
+/**
+ * Un modèle après l'autre, dans l'ordre de précision de previsions.modeles.
+ * Le run courant (decalage 0) donne l'analyse du jour ; pour un jour J+k, le run d'il y a j jours est la
+ * série de décalage k + j (j = 1 à 3). Un décalage N <= k n'est jamais lu : l'API y recopie le run courant.
+ * Résultat : [{ modele, couvert, analyse|null, marges:[aujourd'hui, hier, il y a 2 j, il y a 3 j] (null =
+ * indisponible), pente|null, perdu }]. `perdu` : marge d'hier >= 0 et marge du jour < 0.
+ */
+export function analyserModeles(seriesLac, jour, ctx) {
+  const { profil, maintenant } = ctx;
+  const k = ecartJours(jourLocal(maintenant, profil.fuseau), jour);
+  const trouver = (modele, n) => seriesLac.find((s) => s.modele === modele && (s.decalage ?? 0) === n) || null;
+  return profil.previsions.modeles.map((modele) => {
+    const courante = trouver(modele, 0);
+    const analyse = courante ? analyserJour(courante, jour, ctx) : null;
+    const m0 = courante ? margeJour(courante, jour, ctx) : null;
+    const marges = [m0 ? m0.marge : null];
+    for (let j = 1; j <= 3; j++) {
+      const s = trouver(modele, k + j);
+      const m = s ? margeJour(s, jour, ctx, k === 0 && m0 ? m0.debut : null) : null;
+      marges.push(m ? m.marge : null);
+    }
+    const perdu = estNombre(marges[1]) && marges[1] >= 0 && estNombre(marges[0]) && marges[0] < 0;
+    return {
+      modele, couvert: !!analyse && analyse.couvert, analyse, marges,
+      pente: penteModele(marges, profil.tendance.jours_compares), perdu,
+    };
+  });
 }
 
 // ---------------------------------------------------------------- statut d'un jour
-
-const DETERMINISTES = ['arome_hd', 'arpege'];
 
 // Verdict de la balise sur un créneau : ne compte que si sa mesure tombe dans le créneau.
 function verdictBalise(creneau, balise, profil) {
@@ -375,82 +490,134 @@ function verdictBalise(creneau, balise, profil) {
   return { compte: true, ok: dansPlage && !!proche, vent: balise.vent, prevu: h ? h.vent : null };
 }
 
+// Accord : plus longue suite d'heures où au moins `modeles_min_probable` modèles (couverts) ont l'heure
+// dans un de leurs créneaux. Renvoie { accord:{debut,fin,duree,modeles}|null, heures: Map modèle -> Map t -> évaluation }.
+function calculerAccord(couverts, profil) {
+  const heures = new Map();
+  const compte = new Map();
+  for (const m of couverts) {
+    const parT = new Map();
+    for (const c of m.analyse.creneaux) for (const e of c.heures) parT.set(e.t, e);
+    heures.set(m.modele, parT);
+    for (const t of parT.keys()) compte.set(t, (compte.get(t) || 0) + 1);
+  }
+  const min = profil.statuts.modeles_min_probable;
+  const ts = [...compte.keys()].filter((t) => compte.get(t) >= min).sort((a, b) => a - b);
+  let meilleur = null;
+  let courant = null;
+  for (const t of ts) {
+    if (courant && t - courant.fin === 0) courant.fin = t + HEURE_MS;
+    else { courant = { debut: t, fin: t + HEURE_MS }; }
+    if (!meilleur || courant.fin - courant.debut > meilleur.fin - meilleur.debut) meilleur = courant;
+  }
+  if (!meilleur) return { accord: null, heures };
+  const modeles = couverts.filter((m) => {
+    const parT = heures.get(m.modele);
+    for (let t = meilleur.debut; t < meilleur.fin; t += HEURE_MS) if (parT.has(t)) return true;
+    return false;
+  }).map((m) => m.modele);
+  return {
+    accord: { debut: meilleur.debut, fin: meilleur.fin, duree: (meilleur.fin - meilleur.debut) / HEURE_MS, modeles },
+    heures,
+  };
+}
+
+// Créneau réduit à l'accord : pour chaque heure, l'évaluation du modèle le plus précis qui l'a navigable.
+function creneauDeAccord(accord, heures, lacId, jour, profil) {
+  const hs = [];
+  for (let t = accord.debut; t < accord.fin; t += HEURE_MS) {
+    for (const m of accord.modeles) {
+      const e = heures.get(m).get(t);
+      if (e) { hs.push(e); break; }
+    }
+  }
+  const c = { debut: accord.debut, fin: accord.fin, duree: hs.length, heures: hs };
+  return { ...c, lac: lacId, jour, ...noterCreneau(c, lacId, profil) };
+}
+
 /**
  * Statut d'un lac pour un jour. seriesLac : séries de ce lac. ctx = { profil, lac, soleil, balise, maintenant }.
- * Modèle selon l'échéance et la couverture (jour J et au plus deterministe_jusqu_a_j jours : AROME s'il
- * couvre toutes les heures de jour, sinon ARPEGE ; au-delà : ensembles ; sans modèle déterministe
- * couvrant, repli sur les ensembles).
- * Statuts : go, probable (créneau du modèle précis), possible (ensemble >= seuil), annule (l'échelon
- * précédent donnait un créneau, le modèle le plus précis n'en donne plus), aucun, indisponible.
+ * Résultat : { statut, modele (de référence), creneau, accord, tendance:{pente,sens}, parModele, raisons }
+ * parModele : [{ modele, couvert, creneau (meilleur du modèle | null), marges[4], pente, perdu }].
+ * Statuts : go, probable, possible, doute, annule, aucun, indisponible (règles : docs/refonte-tendances.md).
  */
 export function statutJour(seriesLac, jour, ctx) {
   const { profil, maintenant } = ctx;
+  const lacId = ctx.lac ? ctx.lac.id : (seriesLac[0] ? seriesLac[0].lac : null);
   const d = ecartJours(jourLocal(maintenant, profil.fuseau), jour);
   const sortie = (statut, plus) => ({
-    statut, modele: null, creneau: null, probabilite: null, raisons: [], ...plus,
+    statut, modele: null, creneau: null, accord: null, tendance: { pente: null, sens: null },
+    parModele: [], raisons: [], ...plus,
   });
   if (d < 0) return sortie('aucun', { raisons: ['jour passé'] });
-
-  const membres = seriesLac.filter((s) => s.modele === 'ecmwf_ens' || s.modele === 'gfs_ens');
-  const proba = membres.length ? probabilite(membres, jour, ctx) : null;
-  const seuil = profil.statuts.seuil_probabilite_possible_pct;
-  const ensembleOk = !!proba && proba.pct !== null && proba.pct >= seuil;
-
-  let precis = null;
-  let analyse = null;
-  if (d <= profil.previsions.deterministe_jusqu_a_j) {
-    for (const modele of DETERMINISTES) {
-      const serie = seriesLac.find((s) => s.modele === modele && s.membre === null);
-      if (!serie) continue;
-      const a = analyserJour(serie, jour, ctx);
-      if (a.couvert) { precis = modele; analyse = a; break; }
-    }
+  const restantes = heuresDeJour(jour, ctx);
+  if (d === 0 && restantes && restantes.length === 0) {
+    return sortie('aucun', { raisons: ["plus d'heure de jour à venir"] });
   }
 
-  if (precis) {
-    if (analyse.heuresRestantes === 0) {
-      return sortie('aucun', { modele: precis, probabilite: proba, raisons: ["plus d'heure de jour à venir"] });
-    }
-    if (analyse.creneau) {
-      const c = analyse.creneau;
-      if (d === 0 && precis === 'arome_hd') {
-        const v = verdictBalise(c, ctx.balise, profil);
-        if (v.compte && !v.ok) {
-          return sortie('probable', {
-            modele: precis, creneau: c, probabilite: proba,
-            raisons: [`la balise mesure ${v.vent} nd (prévu ${v.prevu} nd) : Go non confirmé`],
-          });
-        }
+  const modeles = analyserModeles(seriesLac, jour, ctx);
+  const couverts = modeles.filter((m) => m.couvert);
+  const tend = tendance(couverts.map((m) => m.pente), profil.tendance.seuil_nd_par_jour);
+  const parModele = modeles.map((m) => ({
+    modele: m.modele, couvert: m.couvert, creneau: m.analyse ? m.analyse.creneau : null,
+    marges: m.marges, pente: m.pente, perdu: m.perdu,
+  }));
+  const base = { tendance: tend, parModele };
+  if (!couverts.length) return sortie('indisponible', { ...base, raisons: ['prévision indisponible'] });
+
+  const { accord, heures } = calculerAccord(couverts, profil);
+  const raisons = [];
+
+  // Go : AROME (modele_go) couvre et donne un créneau, le jour J ; la balise ne compte que dans le créneau.
+  if (d === 0) {
+    const go = couverts.find((m) => m.modele === profil.previsions.modele_go);
+    if (go && go.analyse.creneau) {
+      const c = go.analyse.creneau;
+      const v = verdictBalise(c, ctx.balise, profil);
+      if (v.compte && !v.ok) {
+        raisons.push(`la balise mesure ${v.vent} nd (prévu ${v.prevu} nd) : Go non confirmé`);
+      } else {
         return sortie('go', {
-          modele: precis, creneau: c, probabilite: proba,
+          ...base, modele: go.modele, creneau: c, accord,
           raisons: [v.compte ? 'confirmé par AROME et par la balise' : 'confirmé par AROME'],
         });
       }
-      return sortie('probable', { modele: precis, creneau: c, probabilite: proba });
     }
-    // Pas de créneau avec le modèle le plus précis : Annulé si l'échelon précédent en annonçait un.
-    let precedent = ensembleOk ? 'ensemble' : null;
-    if (precis === 'arome_hd') {
-      const arpege = seriesLac.find((s) => s.modele === 'arpege' && s.membre === null);
-      if (arpege) {
-        const a = analyserJour(arpege, jour, ctx);
-        if (a.couvert && a.creneau) precedent = 'arpege';
-      }
-    }
-    if (precedent) {
-      return sortie('annule', {
-        modele: precis, probabilite: proba,
-        raisons: [`le créneau annoncé (${precedent === 'arpege' ? 'ARPEGE' : 'ensembles'}) a disparu`],
-      });
-    }
-    return sortie('aucun', { modele: precis, probabilite: proba });
   }
 
-  // Ensembles
-  if (!proba || proba.pct === null) {
-    return sortie('indisponible', { probabilite: proba, raisons: ['prévision indisponible'] });
+  const avecCreneau = couverts.filter((m) => m.analyse.creneau);
+  if (!avecCreneau.length) {
+    const avait = couverts.find((m) => estNombre(m.marges[1]) && m.marges[1] >= 0);
+    if (avait) {
+      return sortie('annule', {
+        ...base, modele: avait.modele, accord, raisons: [...raisons, 'le créneau annoncé hier a disparu'],
+      });
+    }
+    return sortie('aucun', { ...base, accord, raisons });
   }
-  return sortie(ensembleOk ? 'possible' : 'aucun', { modele: 'ensemble', probabilite: proba });
+
+  const sens = tend.sens;
+  const probable = !!accord && accord.duree >= profil.statuts.chevauchement_min_h
+    && (sens === 'hausse' || sens === 'stable');
+  const doute = sens === 'baisse' || (!probable && couverts.some((m) => m.perdu));
+  const statut = probable ? 'probable' : doute ? 'doute' : 'possible';
+
+  if (statut === 'probable') {
+    raisons.push(`${accord.modeles.length} modèles d'accord sur ${accord.duree} h`);
+    return sortie(statut, {
+      ...base, modele: accord.modeles[0], creneau: creneauDeAccord(accord, heures, lacId, jour, profil),
+      accord, raisons,
+    });
+  }
+  if (sens === 'baisse') raisons.push('tendance à la baisse');
+  else if (statut === 'doute') raisons.push('un modèle a perdu le créneau');
+  if (!accord) raisons.push("pas d'accord entre modèles");
+  else if (accord.duree < profil.statuts.chevauchement_min_h) raisons.push("accord entre modèles trop court");
+  else if (sens === null) raisons.push('tendance inconnue');
+  const reference = (accord ? avecCreneau.find((m) => m.modele === accord.modeles[0]) : null) || avecCreneau[0];
+  return sortie(statut, {
+    ...base, modele: reference.modele, creneau: reference.analyse.creneau, accord, raisons,
+  });
 }
 
 // ---------------------------------------------------------------- bilan et recommandation
@@ -463,7 +630,7 @@ export function statutJour(seriesLac, jour, ctx) {
 export function bilan({ lacs, profil, series, soleil, balises, maintenant }) {
   const aujourdhui = jourLocal(maintenant, profil.fuseau);
   const jours = [];
-  for (let i = 0; i < profil.previsions.ensemble_portee_jours; i++) jours.push(ajouterJours(aujourdhui, i));
+  for (let i = 0; i < profil.previsions.portee_jours; i++) jours.push(ajouterJours(aujourdhui, i));
   return {
     maintenant,
     jours,
@@ -481,40 +648,48 @@ export function bilan({ lacs, profil, series, soleil, balises, maintenant }) {
   };
 }
 
-const RANG = { go: 3, probable: 2, possible: 1 };
+const RANG_RECO = { go: 4, probable: 3, possible: 2, doute: 1 };
 
 /**
- * Recommandation : statut (Go > Probable > Possible), puis note du créneau, puis probabilité,
- * puis route la plus courte, puis jour le plus proche. Principal + au plus 2 replis,
- * chacun sur un autre couple (lac, jour).
+ * Recommandation : statut (Go > Probable > Possible > Doute), puis note du créneau, puis pente de la
+ * tendance, puis nombre de modèles d'accord, puis route la plus courte, puis jour le plus proche.
+ * Principal + au plus 2 replis, chacun sur un autre couple (lac, jour).
  */
 export function recommander(leBilan, profil) {
   const route = (id) => (profil.temps_route_min && estNombre(profil.temps_route_min[id])
     ? profil.temps_route_min[id] : Infinity);
-  const candidates = leBilan.lacs.flatMap((l) => l.cases).filter((c) => RANG[c.statut]);
+  const note = (c) => (c.creneau ? c.creneau.note : -1);
+  const pente = (c) => (c.tendance && estNombre(c.tendance.pente) ? c.tendance.pente : -Infinity);
+  const nbAccord = (c) => (c.accord ? c.accord.modeles.length : 0);
+  const candidates = leBilan.lacs.flatMap((l) => l.cases).filter((c) => RANG_RECO[c.statut]);
+  const cmp = (x, y) => (x === y ? 0 : x < y ? -1 : 1);
   candidates.sort((a, b) =>
-    RANG[b.statut] - RANG[a.statut]
-    || (b.creneau ? b.creneau.note : -1) - (a.creneau ? a.creneau.note : -1)
-    || ((b.probabilite && b.probabilite.pct) || 0) - ((a.probabilite && a.probabilite.pct) || 0)
+    RANG_RECO[b.statut] - RANG_RECO[a.statut]
+    || cmp(note(b), note(a))
+    || cmp(pente(b), pente(a))
+    || nbAccord(b) - nbAccord(a)
     || route(a.lac) - route(b.lac)
-    || (a.jour < b.jour ? -1 : a.jour > b.jour ? 1 : 0));
+    || cmp(a.jour, b.jour));
   return { principal: candidates[0] || null, replis: candidates.slice(1, 3) };
 }
 
 // ---------------------------------------------------------------- anti-spam
 
-const NOTIFIABLES = new Set(['go', 'probable', 'possible', 'annule']);
+// Rang d'annonce : ce que Mathieu a déjà lu. Possible et Doute sont au même rang (échange silencieux).
+const RANG_ANNONCE = { aucun: 0, annule: 0, possible: 1, doute: 1, probable: 2, go: 3 };
 
 /**
  * Compare le bilan à l'état précédent ({ "lac|jour": statut }, un statut absent vaut « aucun »).
- * Notifie un changement vers go / probable / possible, ou vers annule si quelque chose avait été
- * annoncé. « indisponible » ne change rien (une panne n'efface pas l'état). Relancé avec le
- * nouvel état, il ne renvoie plus rien. Les jours passés disparaissent de l'état.
+ * Notifie quand le rang monte (vers possible, probable, go) ; « doute » seulement après go ou probable ;
+ * « annule » seulement après un rang >= 1 ; Possible <-> Doute silencieux. « indisponible » ne change
+ * rien (une panne n'efface pas l'état). Relancé avec le nouvel état, il ne renvoie plus rien. Les jours
+ * passés disparaissent de l'état.
  */
 export function changements(etatPrecedent, leBilan) {
   const avant = etatPrecedent || {};
   const nouvelEtat = {};
   const aNotifier = [];
+  const rang = (s) => RANG_ANNONCE[s] ?? 0;
   for (const l of leBilan.lacs) {
     for (const c of l.cases) {
       const cle = `${c.lac}|${c.jour}`;
@@ -522,10 +697,11 @@ export function changements(etatPrecedent, leBilan) {
       const statut = c.statut === 'indisponible' ? prec : c.statut;
       if (statut !== 'aucun') nouvelEtat[cle] = statut;
       if (statut === prec) continue;
-      const annonce = prec === 'go' || prec === 'probable' || prec === 'possible';
-      if (NOTIFIABLES.has(statut) && (statut !== 'annule' || annonce)) {
-        aNotifier.push({ cle, lac: c.lac, jour: c.jour, avant: prec, statut, case: c });
-      }
+      let notifier;
+      if (statut === 'doute') notifier = prec === 'go' || prec === 'probable';
+      else if (statut === 'annule') notifier = rang(prec) >= 1;
+      else notifier = rang(statut) > rang(prec);
+      if (notifier) aNotifier.push({ cle, lac: c.lac, jour: c.jour, avant: prec, statut, case: c });
     }
   }
   return { aNotifier, nouvelEtat };
@@ -575,8 +751,14 @@ export function validerConfig(profil, lacs) {
   const duree = profil.creneau && profil.creneau.duree_min_h;
   if (!Number.isInteger(duree) || duree < 1) e.push('creneau.duree_min_h invalide');
   const st = profil.statuts || {};
-  for (const k of ['seuil_probabilite_possible_pct', 'membres_valides_min_pct']) {
-    if (!estNombre(st[k]) || st[k] < 0 || st[k] > 100) e.push(`statuts.${k} invalide`);
+  for (const k of ['modeles_min_probable', 'chevauchement_min_h']) {
+    if (!Number.isInteger(st[k]) || st[k] < 1) e.push(`statuts.${k} invalide`);
+  }
+  const td = profil.tendance || {};
+  if (!positif(td.plafond_marge_nd)) e.push('tendance.plafond_marge_nd invalide');
+  if (!positif(td.seuil_nd_par_jour)) e.push('tendance.seuil_nd_par_jour invalide');
+  if (!Number.isInteger(td.jours_compares) || td.jours_compares < 1 || td.jours_compares > 3) {
+    e.push('tendance.jours_compares invalide (1 à 3)');
   }
   if (!positifOuNul(st.balise_tolerance_go_nd)) e.push('statuts.balise_tolerance_go_nd invalide');
   const or = profil.orage || {};
@@ -584,8 +766,11 @@ export function validerConfig(profil, lacs) {
   if (!Array.isArray(or.codes_meteo_orage)) e.push('orage.codes_meteo_orage invalide');
   if (!profil.pluie || !positif(profil.pluie.forte_mm_par_h)) e.push('pluie.forte_mm_par_h invalide');
   const pr = profil.previsions || {};
-  if (!Number.isInteger(pr.ensemble_portee_jours) || pr.ensemble_portee_jours < 1) e.push('previsions.ensemble_portee_jours invalide');
-  if (!Number.isInteger(pr.deterministe_jusqu_a_j) || pr.deterministe_jusqu_a_j < 0) e.push('previsions.deterministe_jusqu_a_j invalide');
+  if (!Number.isInteger(pr.portee_jours) || pr.portee_jours < 1) e.push('previsions.portee_jours invalide');
+  if (!Array.isArray(pr.modeles) || !pr.modeles.length || pr.modeles.some((m) => typeof m !== 'string' || !m)
+      || new Set(pr.modeles).size !== pr.modeles.length) {
+    e.push('previsions.modeles invalide');
+  } else if (!pr.modeles.includes(pr.modele_go)) e.push('previsions.modele_go absent de previsions.modeles');
 
   const nq = profil.note_qualite || {};
   const poids = nq.poids || {};
