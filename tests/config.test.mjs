@@ -80,3 +80,15 @@ test('refonte tendances : clés ajoutées, clés retirées', () => {
   assert.equal(profil.statuts.modeles_min_probable, 2);
   assert.equal(profil.statuts.chevauchement_min_h, 2);
 });
+
+test("affichage : seuils d'affichage présents et contrôlés", () => {
+  assert.deepEqual(profil.affichage, { proche_haut_aile_nd: 2, ecart_confortable_nd: 2, age_donnees_max_h: 12 });
+  for (const cle of ['proche_haut_aile_nd', 'ecart_confortable_nd', 'age_donnees_max_h']) {
+    const mauvais = structuredClone(profil);
+    mauvais.affichage[cle] = 0;
+    assert.ok(validerConfig(mauvais, lacs).some((m) => m.includes(`affichage.${cle}`)), cle);
+    const absent = structuredClone(profil);
+    delete absent.affichage;
+    assert.ok(validerConfig(absent, lacs).some((m) => m.includes(`affichage.${cle}`)), `${cle} absent`);
+  }
+});

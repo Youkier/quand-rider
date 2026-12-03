@@ -37,17 +37,22 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 ## Étape 4 – La page (`dev-web`, puis `ergonome` + `testeur-rider`, puis `testeur-relecteur`)
 
 - [x] `site/src/openmeteo.js` (`meteo-integrateur`, 2026-12-02) : `construireUrl`/`normaliser` purs + `charger(fetchFn, cache)` ; `timeformat=unixtime` (vérifier `daily` par appel) ; **omettre `code` pour AROME** (l'API renvoie `null`, qui rendrait toutes les heures indisponibles), test sur une sortie réelle ; fixtures enregistrées (`tools/enregistrer-fixtures.mjs`).
-- [ ] Recommandation, tableau de bilan, détail, réglages, pied de page (crédit Open-Meteo CC BY 4.0).
-- [ ] Lien profond vers un lac et un jour (utilisé par les alertes).
-- [ ] Captures clair/sombre ; essai par Mathieu sur le Pixel.
+- [x] Refonte des tendances (2026-12-03) : 7 modèles déterministes jusqu'à J+10, historique Previous Runs, marge, tendance, statuts Possible/Probable/Doute/Go/Annulé (`docs/refonte-tendances.md`) ; ensembles abandonnés.
+- [x] Page refondue (2026-12-03, `docs/refonte-page.md`) : meilleur créneau, bons plans, tableau replié, écran « pourquoi on y croit », réglages v2, pied de page (crédit Open-Meteo CC BY 4.0) ; revue ergonome + testeur-rider + testeur-relecteur.
+- [x] Lien profond `?lac=<id>&jour=AAAA-MM-JJ` (`site/src/texte.js`).
+- [x] Captures clair/sombre.
+- [ ] Essai par Mathieu sur le Pixel (défilement du tableau, pastilles de la grille, lien Windy, export/import, confirmation des réglages).
+- [ ] Mettre à jour les skills `calcul-creneaux` et `open-meteo` (`.claude/`, protégé) : paragraphes devenus faux listés par les agents le 2026-12-03.
 
 ## Étape 5 – Publication GitHub Pages (accord de Mathieu)
 
 - [x] Réglage Pages → Source : GitHub Actions, fait par Mathieu (2026-12-03).
-- [ ] `pages.yml` (tests puis publication de `site/`), premier push.
+- [x] `pages.yml` (tests puis publication de `site/`), créé avec l'accord de Mathieu (2026-12-03).
+- [ ] Push et vérification de la page en ligne.
 
 ## Étape 6 – Alertes (`tech-lead` avant, `meteo-integrateur`, `testeur-rider` sur les textes, `testeur-relecteur`)
 
+- [ ] Trancher : Go → Probable → Go renotifie Go (balise hésitante) ; historique maison des marges (J+7 à J+10).
 - [ ] `scripts/alerts.mjs` (à blanc par défaut), `state.json`, `alerts.yml` (crons en UTC, heure de Paris vérifiée dans le script).
 - [ ] Secret `NTFY_TOPIC` saisi par Mathieu ; abonnement sur son téléphone ; une notification de test (accord de Mathieu).
 

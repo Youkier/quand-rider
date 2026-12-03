@@ -51,6 +51,11 @@
     "modeles_min_probable": 2,
     "chevauchement_min_h": 2
   },
+  "affichage": {
+    "proche_haut_aile_nd": 2,
+    "ecart_confortable_nd": 2,
+    "age_donnees_max_h": 12
+  },
   "tendance": {
     "plafond_marge_nd": 4,
     "seuil_nd_par_jour": 1,

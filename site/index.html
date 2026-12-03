@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://api.open-meteo.com https://previous-runs-api.open-meteo.com https://api.openwindmap.org; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b3d5c">
+  <title>Quand Rider – où et quand naviguer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/page.js"></script>
+</head>
+<body>
+  <a class="evitement" href="#app">Aller au contenu</a>
+  <header class="entete">
+    <h1>Quand Rider</h1>
+    <a id="lien-reglages" class="bouton-reglages" href="./?reglages=1" aria-label="Réglages">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </a>
+  </header>
+
+  <main id="app" tabindex="-1">
+    <noscript><p class="bandeau bandeau--erreur">Cette page a besoin de JavaScript pour calculer les prévisions.</p></noscript>
+    <p class="vide" role="status">Chargement…</p>
+  </main>
+
+  <footer class="pied">
+    <details class="repli">
+      <summary>À propos des données</summary>
+      <div class="repli-corps">
+        <p>Dernière récupération :</p>
+        <ul id="maj"><li>en cours…</li></ul>
+        <p>Modèles utilisés (du plus précis au moins précis) :</p>
+        <ul id="modeles"></ul>
+        <p>Balises : <a href="https://www.openwindmap.org/" target="_blank" rel="noopener noreferrer">OpenWindMap</a>.</p>
+      </div>
+    </details>
+    <p class="credit">Données <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0)</p>
+  </footer>
+
+  <p class="barre-avertissement" role="note">⚠ Aide à la décision : vérifiez une balise et les règles du plan d'eau</p>
+</body>
+</html>

@@ -447,6 +447,10 @@ test('tendance : moyenne des pentes, seuils inclus, null si rien', () => {
   const seuil = profil.tendance.seuil_nd_par_jour;
   assert.equal(tendance([seuil, seuil], seuil).sens, 'hausse');
   assert.equal(tendance([-seuil], seuil).sens, 'baisse');
+  // Pente flottante à 1e-10 du seuil : bornes toujours incluses.
+  assert.equal(tendance([seuil - 1e-10], seuil).sens, 'hausse');
+  assert.equal(tendance([-seuil + 1e-10], seuil).sens, 'baisse');
+  assert.equal(tendance([seuil - 1e-6], seuil).sens, 'stable');
   assert.equal(tendance([seuil - 0.1, null, -0.5], seuil).sens, 'stable');
   assert.deepEqual(tendance([null, null], seuil), { pente: null, sens: null });
   assert.deepEqual(tendance([], seuil), { pente: null, sens: null });
@@ -656,6 +660,7 @@ test('Annulé : plus aucun créneau alors qu\'un modèle avait une marge >= 0 hi
   assert.equal(s.statut, 'annule');
   assert.equal(s.creneau, null);
   assert.equal(s.modele, 'arome_hd');
+  assert.deepEqual(s.anciensModeles, ['arome_hd']);
 });
 
 test('Aucun : pas de créneau et pas de marge >= 0 hier (ou pas d\'historique)', () => {

@@ -445,7 +445,8 @@ export function tendance(pentes, seuil) {
   const ok = pentes.filter(estNombre);
   if (!ok.length) return { pente: null, sens: null };
   const pente = moyenne(ok);
-  const sens = pente >= seuil ? 'hausse' : pente <= -seuil ? 'baisse' : 'stable';
+  // Tolérance de 1e-9 : une pente flottante 0,9999999999 pour un seuil de 1 compte comme le seuil (bornes incluses).
+  const sens = pente >= seuil - 1e-9 ? 'hausse' : pente <= -seuil + 1e-9 ? 'baisse' : 'stable';
   return { pente, sens };
 }
 
@@ -538,6 +539,7 @@ function creneauDeAccord(accord, heures, lacId, jour, profil) {
 /**
  * Statut d'un lac pour un jour. seriesLac : séries de ce lac. ctx = { profil, lac, soleil, balise, maintenant }.
  * Résultat : { statut, modele (de référence), creneau, accord, tendance:{pente,sens}, parModele, raisons }
+ * (annule : + anciensModeles, les modèles qui voyaient un créneau hier)
  * parModele : [{ modele, couvert, creneau (meilleur du modèle | null), marges[4], pente, perdu }].
  * Statuts : go, probable, possible, doute, annule, aucun, indisponible (règles : docs/refonte-tendances.md).
  */
@@ -587,10 +589,12 @@ export function statutJour(seriesLac, jour, ctx) {
 
   const avecCreneau = couverts.filter((m) => m.analyse.creneau);
   if (!avecCreneau.length) {
-    const avait = couverts.find((m) => estNombre(m.marges[1]) && m.marges[1] >= 0);
+    const avaient = couverts.filter((m) => estNombre(m.marges[1]) && m.marges[1] >= 0);
+    const avait = avaient[0];
     if (avait) {
       return sortie('annule', {
-        ...base, modele: avait.modele, accord, raisons: [...raisons, 'le créneau annoncé hier a disparu'],
+        ...base, modele: avait.modele, accord, anciensModeles: avaient.map((m) => m.modele),
+        raisons: [...raisons, 'le créneau annoncé hier a disparu'],
       });
     }
     return sortie('aucun', { ...base, accord, raisons });
@@ -753,6 +757,10 @@ export function validerConfig(profil, lacs) {
   const st = profil.statuts || {};
   for (const k of ['modeles_min_probable', 'chevauchement_min_h']) {
     if (!Number.isInteger(st[k]) || st[k] < 1) e.push(`statuts.${k} invalide`);
+  }
+  const af = profil.affichage || {};
+  for (const k of ['proche_haut_aile_nd', 'ecart_confortable_nd', 'age_donnees_max_h']) {
+    if (!positif(af[k])) e.push(`affichage.${k} invalide`);
   }
   const td = profil.tendance || {};
   if (!positif(td.plafond_marge_nd)) e.push('tendance.plafond_marge_nd invalide');
