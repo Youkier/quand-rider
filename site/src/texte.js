@@ -391,6 +391,82 @@ export function detailAnalyse(a) {
   return lignes;
 }
 
+// ---------------------------------------------------------------- météo visuelle
+
+const LIBELLES_CIEL = {
+  orage: 'Orage', neige: 'Neige', pluie: 'Pluie', bruine: 'Bruine', brouillard: 'Brouillard', nuageux: 'Nuageux', clair: 'Dégagé',
+};
+
+/** Mot du ciel (« Dégagé », « Pluie »...) ; ciel inconnu : « ciel indisponible ». */
+export function libelleCiel(ciel) {
+  return LIBELLES_CIEL[ciel] || 'ciel indisponible';
+}
+
+const PALIERS = {
+  doux: { nom: 'Doux', message: 'Prévoir combi légère' },
+  frais: { nom: 'Frais', message: 'Prévoir combi 4/3' },
+  caille: { nom: 'Ça caille', message: 'Prévoir gants et cagoule' },
+  gele: { nom: 'Gelé', message: 'Prévoir combi épaisse, gants, cagoule et chaussons' },
+};
+
+/** Nom du palier de froid (« Ça caille ») ; inconnu : « froid n/d ». */
+export function libellePalier(palier) {
+  return PALIERS[palier] ? PALIERS[palier].nom : 'froid n/d';
+}
+/** Nom du palier pour une ligne étroite : le nom entier, la pastille passe à la ligne si besoin. */
+export function libellePalierCourt(palier) {
+  return libellePalier(palier);
+}
+/** Message du palier (« Prévoir gants et cagoule ») ; inconnu : chaîne vide. */
+export function messagePalier(palier) {
+  return PALIERS[palier] ? PALIERS[palier].message : '';
+}
+
+/** Température « 4 °C » avec un vrai signe moins ; inconnue : « n/d ». */
+export function formatTemp(x) {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return 'n/d';
+  const r = Math.round(x);
+  return `${r < 0 ? '\u2212' : ''}${Math.abs(r)} °C`;
+}
+
+/** Intervalle de températures « 4–8 °C » (une seule valeur si égales) ; inconnues : « n/d ». */
+export function formatTempIntervalle(min, max) {
+  if (typeof min !== 'number' || typeof max !== 'number') return 'n/d';
+  const a = formatTemp(min);
+  const b = formatTemp(max);
+  return a === b ? a : `${a.replace(' °C', '')}–${b}`;
+}
+
+/**
+ * Textes de la météo d'un créneau (résultat de core.meteoCreneau) :
+ * { ciel: « Dégagé » | « Averse vers 14 h » | « ciel indisponible » | null (ciel inconnu et masquerCiel : accueil), temp: « 4–8 °C » | « température n/d », ressenti: « ressenti 1 °C » | null,
+ *   palier: « Gelé » | null, message, pluie: « pluie 2,4 mm » | null, modele: « Météo : AROME HD » + « · ciel : ARPEGE » si emprunté,
+ *   inconnues: « 2 heures sans donnée » | null, texte: phrase complète }.
+ */
+export function phraseMeteo(m, fuseau, { masquerCiel = false } = {}) {
+  if (!m) return null;
+  let ciel = m.ciel === null && masquerCiel ? null : libelleCiel(m.ciel);
+  if (m.averseVers !== null && m.averseVers !== undefined) ciel = `Averse vers ${formatHeure(m.averseVers, fuseau)}`;
+  const temp = m.tempMin === null ? 'température n/d' : formatTempIntervalle(m.tempMin, m.tempMax);
+  const ressenti = m.ressentiMin === null ? null : `ressenti ${formatTemp(m.ressentiMin)}`;
+  const palier = m.palier ? libellePalier(m.palier) : null;
+  const message = m.palier ? messagePalier(m.palier) : '';
+  const cumul = typeof m.pluieCumul === 'number' && formatNombre(m.pluieCumul, 1) !== '0' ? `pluie ${formatNombre(m.pluieCumul, 1)} mm` : null;
+  const nb = (m.heuresInconnues || []).length;
+  let modele = `Météo : ${formatModele(m.modele)}`;
+  if (m.ciel !== null && m.cielEmprunte) modele += ` · ciel : ${formatModele(m.cielModele)}`;
+  const tete = [ciel, [temp, ressenti].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const froid = palier ? ` : ${palier}${message ? ` · ${message}` : ''}` : '';
+  // Version compacte : le ressenti (c'est lui qui fixe le palier), sauf s'il égale l'air : alors seule la température.
+  const compact = m.tempMin === null ? 'température n/d'
+    : (m.ressentiMin === null || m.ressentiMin === m.tempMin ? temp : ressenti);
+  return {
+    ciel, temp, ressenti, compact, palier, message, pluie: cumul, modele,
+    inconnues: nb ? `${nb} heure${nb > 1 ? 's' : ''} sans donnée` : null,
+    texte: `${tete}${froid}${cumul ? ` · ${cumul}` : ''}`,
+  };
+}
+
 // ---------------------------------------------------------------- spots
 
 /** Lien « Voir sur la carte » (OpenStreetMap) d'un point, ou null si les coordonnées sont invalides. */

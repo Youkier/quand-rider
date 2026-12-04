@@ -21,6 +21,10 @@
   --avert-fond: #fff1c2; --avert-texte: #4a3700; --avert-bord: #a67300;
   /* courbes des modèles (>= 4,5:1 sur la surface) */
   --m-mf: #14202b; --m-icon: #1f6fb2; --m-ecmwf: #7a3fb0; --m-gfs: #b35c00;
+  /* météo : paliers de froid (fond / texte >= 9:1), pictos du ciel sur la surface (>= 5:1) */
+  --p-doux-fond: #d9efd9; --p-doux-texte: #14401a; --p-frais-fond: #d6e8f7; --p-frais-texte: #0f3556;
+  --p-caille-fond: #c5d9f2; --p-caille-texte: #0a2a52; --p-gele-fond: #1d3557; --p-gele-texte: #ffffff;
+  --c-soleil: #9a5b00; --c-pluie: #1f6fb2; --c-neige: #2f6f95;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -40,6 +44,9 @@
     --eclair: #ff6b6b; --rouge-texte: #ff9a9a; --ombre: rgba(0, 0, 0, .7);
     --avert-fond: #3a3010; --avert-texte: #ffeaa6; --avert-bord: #e0b020;
     --m-mf: #e8edf1; --m-icon: #7cc4f0; --m-ecmwf: #c9a0f0; --m-gfs: #ffb454;
+    --p-doux-fond: #1c3a22; --p-doux-texte: #c8efc8; --p-frais-fond: #173049; --p-frais-texte: #cfe6fb;
+    --p-caille-fond: #1b3558; --p-caille-texte: #dbe8fb; --p-gele-fond: #e6f0ff; --p-gele-texte: #0d2340;
+    --c-soleil: #ffc94d; --c-pluie: #7cc4f0; --c-neige: #a9d8f0;
   }
 }
 * { box-sizing: border-box; }
@@ -447,3 +454,52 @@ main { max-width: 64rem; margin: 0 auto; padding: .25rem 1rem 1rem; }
 .secteurs-etat--vide { color: var(--rouge-texte); font-weight: 700; }
 .rose--choix .rose-sect--non { fill: var(--fond); }
 .note-balise { margin: .5rem 0; font-weight: 600; }
+
+/* Météo visuelle : ciel, température, palier de froid (le mot est toujours écrit, picto et teinte renforcent) */
+.picto { flex: none; vertical-align: middle; }
+.picto--clair { color: var(--c-soleil); }
+.picto--pluie, .picto--bruine { color: var(--c-pluie); }
+.picto--neige { color: var(--c-neige); }
+.picto--orage { color: var(--rouge-texte); }
+.heros .picto, .detail-tete .picto { color: currentColor; }
+.palier-puce { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .5rem .05rem .35rem; border-radius: 999px; border: 2px solid currentColor; font-size: .875rem; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.palier--doux { background: var(--p-doux-fond); color: var(--p-doux-texte); }
+.palier--frais { background: var(--p-frais-fond); color: var(--p-frais-texte); }
+.palier--caille { background: var(--p-caille-fond); color: var(--p-caille-texte); }
+.palier--gele { background: var(--p-gele-fond); color: var(--p-gele-texte); }
+.palier--nd { background: var(--indispo-fond); color: var(--indispo-texte); }
+.palier-puce .picto { color: currentColor; }
+.meteo { display: block; margin: .3rem 0 .1rem; }
+.meteo-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font-size: 1rem; font-weight: 600; }
+.meteo-ciel { display: inline-flex; align-items: center; gap: .3rem; font-weight: 700; }
+.meteo-froid { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; }
+.meteo-sous { display: block; font-size: .8125rem; margin-top: .15rem; }
+.meteo-groupe { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; font-size: .875rem; font-weight: 600; }
+.ligne-plan .meteo-groupe, .heros-vent + .meteo { color: inherit; }
+.plan-bas { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .6rem; border-top: 1px dashed var(--bord); padding-top: .1rem; }
+.plan-bas .meteo-groupe { flex: 1 1 auto; min-width: 0; }
+.plan-bas .voir-detail--ligne { margin-left: auto; min-height: var(--cible); padding: .2rem .3rem; }
+.detail-meteo { margin: .3rem 0; }
+.hg-meteo, .hh-meteo { grid-column: 1 / -1; padding-top: .15rem; color: var(--texte); }
+.hg-meteo .meteo-groupe, .hh-meteo .meteo-groupe { font-size: .8125rem; }
+.palier-bloc { display: flex; align-items: center; gap: .8rem; margin: .6rem 0; padding: .4rem .8rem; border-radius: var(--rayon); border: 2px solid currentColor; }
+.palier-bloc .bonhomme { flex: none; }
+.palier-aide { margin: 0; font-size: .8125rem; }
+
+/* Bonhomme : contours dans la couleur du texte du palier, remplissages fixes */
+.bonhomme .bh { stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; }
+.bonhomme .bh-peau { fill: #f0b98f; }
+.bonhomme .bh-tshirt { fill: #f2c230; }
+.bonhomme .bh-short { fill: #3b6fb6; }
+.bonhomme .bh-combi { fill: #34506f; }
+.bonhomme .bh-pied { fill: #3a3f45; }
+.bonhomme .bh-bonnet { fill: #d94f4f; }
+.bonhomme .bh-gant { fill: #d94f4f; }
+.bonhomme .bh-cagoule { fill: #f2c230; }
+.bonhomme .bh-nez { fill: #e04040; stroke: none; }
+.bonhomme .bh-oeil { fill: currentColor; stroke: none; }
+.bonhomme .bh-ligne, .bonhomme .bh-lunettes, .bonhomme .bh-flocon { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.6; }
+.bonhomme .bh-flocon { stroke-width: 2; }
+.bonhomme .bh-lunettes { stroke-width: 4; }
+.bonhomme .bh-soleil { fill: #f2c230; }
+.bonhomme .bh-frisson { stroke-width: 2; }

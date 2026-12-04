@@ -1194,6 +1194,163 @@ export function analyseSituation(seriesLac, jour, ctx) {
   };
 }
 
+// ---------------------------------------------------------------- météo visuelle (température, froid, ciel, pluie)
+
+const KMH_PAR_ND = 1.852;
+
+/**
+ * Ressenti de l'air (°C) : refroidissement éolien d'Environnement Canada, R = 13,12 + 0,6215·T − 11,37·V^0,16 + 0,3965·T·V^0,16
+ * (V en km/h = nd × 1,852, vent moyen). Appliqué seulement si T <= meteo.ressenti.temp_max_c et V >= meteo.ressenti.vent_min_kmh ;
+ * sinon R = T. Température inconnue : null. Vent inconnu alors que la formule s'appliquerait : null (rien n'est estimé).
+ * L'eau n'est pas prise en compte.
+ */
+export function ressenti(temp, ventNd, profil) {
+  if (!estNombre(temp)) return null;
+  const m = profil.meteo.ressenti;
+  if (temp > m.temp_max_c) return temp;
+  if (!estNombre(ventNd)) return null;
+  const v = ventNd * KMH_PAR_ND;
+  if (v < m.vent_min_kmh) return temp;
+  const p = Math.pow(v, 0.16);
+  return 13.12 + 0.6215 * temp - 11.37 * p + 0.3965 * temp * p;
+}
+
+/**
+ * Palier de froid d'après le ressenti (arrondi à l'entier, comme à l'affichage) : 'doux' (>= 17), 'frais' (11 à < 17),
+ * 'caille' (5 à < 11), 'gele' (< 5) ; seuils : meteo.paliers_ressenti_c. Ressenti inconnu : null.
+ */
+export function palierFroid(valeur, profil) {
+  if (!estNombre(valeur)) return null;
+  const p = profil.meteo.paliers_ressenti_c;
+  const r = Math.round(valeur);
+  if (r >= p.doux) return 'doux';
+  if (r >= p.frais) return 'frais';
+  if (r >= p.caille) return 'caille';
+  return 'gele';
+}
+
+// Codes météo WMO (Open-Meteo `weather_code`) -> ciel. Un code absent de la table ou null : ciel inconnu (null).
+//   0, 1 : clair (ciel dégagé, peu nuageux)      2, 3 : nuageux (partiellement nuageux, couvert)
+//   45, 48 : brouillard (et brouillard givrant)   51, 53, 55, 56, 57 : bruine (y compris bruine verglaçante)
+//   61, 63, 65, 66, 67 : pluie (y compris pluie verglaçante)   80, 81, 82 : pluie (averses)
+//   71, 73, 75, 77 : neige (y compris grains)      85, 86 : neige (averses)
+//   95, 96, 97, 99 : orage (lus dans profil.orage.codes_meteo_orage)
+const CIEL_PAR_CODE = new Map([
+  [0, 'clair'], [1, 'clair'], [2, 'nuageux'], [3, 'nuageux'], [45, 'brouillard'], [48, 'brouillard'],
+  [51, 'bruine'], [53, 'bruine'], [55, 'bruine'], [56, 'bruine'], [57, 'bruine'],
+  [61, 'pluie'], [63, 'pluie'], [65, 'pluie'], [66, 'pluie'], [67, 'pluie'], [80, 'pluie'], [81, 'pluie'], [82, 'pluie'],
+  [71, 'neige'], [73, 'neige'], [75, 'neige'], [77, 'neige'], [85, 'neige'], [86, 'neige'],
+]);
+// Du pire au meilleur ; clair et nuageux sont au même rang (départagés à la majorité).
+const RANG_CIEL = { orage: 5, neige: 4, pluie: 3, bruine: 2, brouillard: 1, nuageux: 0, clair: 0 };
+
+/**
+ * Ciel d'une heure : 'orage' | 'neige' | 'pluie' | 'bruine' | 'brouillard' | 'nuageux' | 'clair' | null.
+ * Vient du `code` WMO (table ci-dessus). Si la pluie de l'heure est connue et que le code dit clair, nuageux ou brouillard,
+ * elle l'emporte : >= meteo.pluie_mm.pluie -> 'pluie', >= meteo.pluie_mm.bruine -> 'bruine'. Sans `code` (AROME) : null,
+ * sauf orage : une CAPE >= orage.cape_seuil_j_kg donne 'orage', comme la règle de navigabilité (evaluerOrage).
+ */
+export function cielHeure(heure, profil) {
+  if (heure && estNombre(heure.cape) && heure.cape >= profil.orage.cape_seuil_j_kg) return 'orage';
+  if (!heure || !estNombre(heure.code)) return null;
+  let ciel = null;
+  if (profil.orage.codes_meteo_orage.includes(heure.code)) ciel = 'orage';
+  else ciel = CIEL_PAR_CODE.get(heure.code) || null;
+  if (ciel === null) return null;
+  if (RANG_CIEL[ciel] <= 1 && estNombre(heure.pluie)) {
+    const pl = profil.meteo.pluie_mm;
+    if (heure.pluie >= pl.pluie) return 'pluie';
+    if (heure.pluie >= pl.bruine) return 'bruine';
+  }
+  return ciel;
+}
+
+/**
+ * Météo d'une heure d'après le modèle `modele` : { t, temp, vent, pluie, ressenti, ciel, cielModele, cielEmprunte, inconnue }.
+ * Température, vent et pluie viennent de ce modèle (run courant). Le ciel vient de son `code` ; s'il n'en a pas (AROME) et que
+ * ctx.emprunterCiel n'est pas false, on prend le premier autre modèle (ordre previsions.modeles) qui a un `code` pour la même
+ * heure, et `cielEmprunte` est vrai (`cielModele` le nomme). Rien n'est estimé : pas de code, ciel null.
+ */
+export function meteoHeure(seriesLac, modele, t, ctx) {
+  const { profil } = ctx;
+  const courantes = (seriesLac || []).filter((x) => (x.decalage ?? 0) === 0);
+  const aLHeure = (id) => {
+    const s = courantes.find((x) => x.modele === id);
+    return s ? s.heures.find((x) => x.t === t) || null : null;
+  };
+  const ref = aLHeure(modele);
+  const temp = ref && estNombre(ref.temp) ? ref.temp : null;
+  const vent = ref && estNombre(ref.vent) ? ref.vent : null;
+  const pluie = ref && estNombre(ref.pluie) ? ref.pluie : null;
+  let ciel = null;
+  let cielModele = null;
+  const candidats = ctx.emprunterCiel === false ? [modele] : [modele, ...profil.previsions.modeles.filter((id) => id !== modele)];
+  for (const id of candidats) {
+    const x = id === modele ? ref : aLHeure(id);
+    if (!x) continue;
+    const c = cielHeure({ code: x.code, pluie, cape: id === modele ? x.cape : undefined }, profil);
+    if (c !== null) { ciel = c; cielModele = id; break; }
+  }
+  const r = ressenti(temp, vent, profil);
+  return {
+    t, temp, vent, pluie, ressenti: r, ciel, cielModele, cielEmprunte: ciel !== null && cielModele !== modele,
+    inconnue: temp === null && pluie === null && ciel === null,
+  };
+}
+
+/**
+ * Météo d'un créneau (ou de toute plage [debut, fin[ en ms) d'après le modèle `modele`, heure par heure (voir meteoHeure).
+ * Résultat : { ciel, cielModele, cielEmprunte, tempMin, tempMax, ressentiMin, palier, pluieCumul, heuresPluie, averseVers,
+ *   heuresInconnues, modele }.
+ *  - ciel : le pire des heures (orage > neige > pluie > bruine > brouillard > nuageux > clair), sauf clair/nuageux
+ *    départagés à la majorité des heures (égalité : nuageux) ; heures sans ciel ignorées ; aucune : null ;
+ *  - cielModele : modèle qui fournit le plus d'heures de ciel ; cielEmprunte : au moins une heure empruntée ;
+ *  - tempMin/tempMax/ressentiMin/pluieCumul : sur les heures connues, null si aucune ; palier = palierFroid(ressentiMin) ;
+ *  - heuresPluie : heures (ms) comptées en pluie (>= meteo.pluie_mm.pluie, ou ciel 'pluie') ;
+ *    averseVers : début de la première, si 1 ou 2 heures seulement sont pluvieuses sur une plage plus longue, sinon null ;
+ *  - heuresInconnues : heures (ms) sans aucune donnée (ni température, ni pluie, ni ciel).
+ * ctx = { profil, emprunterCiel? } (emprunterCiel: false sur l'accueil : le ciel d'AROME reste inconnu).
+ */
+export function meteoCreneau(seriesLac, modele, debut, fin, ctx) {
+  const { profil } = ctx;
+  const heures = [];
+  for (let t = debut; t < fin; t += HEURE_MS) heures.push(meteoHeure(seriesLac, modele, t, ctx));
+  const temps = heures.map((x) => x.temp).filter(estNombre);
+  const ressentis = heures.map((x) => x.ressenti).filter(estNombre);
+  const pluies = heures.map((x) => x.pluie).filter(estNombre);
+  const avecCiel = heures.filter((x) => x.ciel !== null);
+  let ciel = null;
+  if (avecCiel.length) {
+    const pire = Math.max(...avecCiel.map((x) => RANG_CIEL[x.ciel]));
+    if (pire > 0) ciel = avecCiel.find((x) => RANG_CIEL[x.ciel] === pire).ciel;
+    else {
+      const clairs = avecCiel.filter((x) => x.ciel === 'clair').length;
+      ciel = clairs > avecCiel.length - clairs ? 'clair' : 'nuageux';
+    }
+  }
+  const parModele = new Map();
+  for (const x of avecCiel) parModele.set(x.cielModele, (parModele.get(x.cielModele) || 0) + 1);
+  let cielModele = null;
+  for (const [id, n] of parModele) if (cielModele === null || n > parModele.get(cielModele)) cielModele = id;
+  const seuilPluie = profil.meteo.pluie_mm.pluie;
+  const heuresPluie = heures.filter((x) => (estNombre(x.pluie) && x.pluie >= seuilPluie) || x.ciel === 'pluie').map((x) => x.t);
+  const ressentiMin = ressentis.length ? Math.min(...ressentis) : null;
+  return {
+    ciel,
+    cielModele,
+    cielEmprunte: avecCiel.some((x) => x.cielEmprunte),
+    tempMin: temps.length ? Math.min(...temps) : null,
+    tempMax: temps.length ? Math.max(...temps) : null,
+    ressentiMin,
+    palier: palierFroid(ressentiMin, profil),
+    pluieCumul: pluies.length ? pluies.reduce((a, b) => a + b, 0) : null,
+    heuresPluie,
+    averseVers: heuresPluie.length >= 1 && heuresPluie.length <= 2 && heuresPluie.length < heures.length ? heuresPluie[0] : null,
+    heuresInconnues: heures.filter((x) => x.inconnue).map((x) => x.t),
+    modele,
+  };
+}
+
 // ---------------------------------------------------------------- réglages et validation
 
 /** Fusion profonde : objets fusionnés, tableaux et valeurs simples remplacés. Ne modifie rien. */
@@ -1257,6 +1414,18 @@ export function validerConfig(profil, lacs) {
   if (!positif(or.cape_seuil_j_kg)) e.push('orage.cape_seuil_j_kg invalide');
   if (!Array.isArray(or.codes_meteo_orage)) e.push('orage.codes_meteo_orage invalide');
   if (!profil.pluie || !positif(profil.pluie.forte_mm_par_h)) e.push('pluie.forte_mm_par_h invalide');
+  const me = profil.meteo || {};
+  const pa = me.paliers_ressenti_c || {};
+  for (const k of ['doux', 'frais', 'caille']) if (!estNombre(pa[k])) e.push(`meteo.paliers_ressenti_c.${k} invalide`);
+  if (estNombre(pa.doux) && estNombre(pa.frais) && estNombre(pa.caille) && !(pa.caille < pa.frais && pa.frais < pa.doux)) {
+    e.push('meteo.paliers_ressenti_c : seuils dans le désordre (caille < frais < doux)');
+  }
+  const pm = me.pluie_mm || {};
+  if (!positif(pm.bruine)) e.push('meteo.pluie_mm.bruine invalide');
+  if (!positif(pm.pluie)) e.push('meteo.pluie_mm.pluie invalide');
+  if (positif(pm.bruine) && positif(pm.pluie) && pm.bruine >= pm.pluie) e.push('meteo.pluie_mm : bruine >= pluie');
+  if (!estNombre(me.ressenti && me.ressenti.temp_max_c)) e.push('meteo.ressenti.temp_max_c invalide');
+  if (!positifOuNul(me.ressenti && me.ressenti.vent_min_kmh)) e.push('meteo.ressenti.vent_min_kmh invalide');
   const pr = profil.previsions || {};
   if (!Number.isInteger(pr.portee_jours) || pr.portee_jours < 1) e.push('previsions.portee_jours invalide');
   if (!Array.isArray(pr.modeles) || !pr.modeles.length || pr.modeles.some((m) => typeof m !== 'string' || !m)

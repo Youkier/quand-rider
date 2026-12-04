@@ -6,11 +6,12 @@
 import { h, s, remplacer } from './dom.js';
 import {
   analyserJour, analyseSituation, pluieAnnoncee, dansSecteurs, ecartJours, margeJour, tendance as calculerTendance, convergence, heureLocale,
+  meteoCreneau,
 } from './core.js';
 import {
   libelleTendance, libelleStatut, formatModele, formatModeleResolution, formatModeleCourt, descriptionModele,
   formatNombre, formatDuree, formatValeur, formatIntervalle, formatHeure, formatHeureMinute, formatDirection, formatDateHeure, formatMarge,
-  jourLong, jourCourt, jourMoyen, distanceJour, phraseAnalyse, detailAnalyse,
+  jourLong, jourCourt, jourMoyen, distanceJour, phraseAnalyse, detailAnalyse, phraseMeteo,
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
@@ -19,6 +20,7 @@ import {
 import { MODELES_HISTORIQUE } from './openmeteo.js';
 import {
   badge, fleche, iconeAile, texteAiles, plageTexte, ligneVent, sensAffiche, verdict, phraseEvolution, roseDesVents,
+  ligneMeteo, groupeMeteo, blocPalier, meteoDeCase, pictoCiel,
 } from './composants.js';
 
 // ---------------------------------------------------------------- grille des modèles
@@ -220,7 +222,8 @@ function resume(e, c, evs, evolution, pluie, rose) {
     vent ? h('p', { class: 'detail-evol' }, vent) : null,
     c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),
       ailes ? h('span', { class: 'aile' }, iconeAile(), h('span', {}, ailes)) : null) : null,
-    infos ? h('p', { class: 'detail-vent' }, `${infos.vent} · ${infos.dir} · ${infos.temp}`) : null,
+    infos ? h('p', { class: 'detail-vent' }, `${infos.vent} · ${infos.dir}`) : null,
+    c.creneau ? h('p', { class: 'detail-meteo' }, ligneMeteo(meteoDeCase(e, c, { emprunt: true }), e.profil.fuseau)) : null,
     ligne ? h('p', { class: 'detail-aile' }, ligne) : null,
     c.creneau && pluie && pluie.pendantCreneau
       ? h('p', { class: 'detail-pluie' }, `Pluie annoncée de ${formatHeure(pluie.debut, e.profil.fuseau)} à ${formatHeure(pluie.fin, e.profil.fuseau)} (${pluie.avec} modèle${pluie.avec > 1 ? 's' : ''} sur ${pluie.nb})`) : null);
@@ -500,7 +503,7 @@ function texteStatutHeure(e, type, aile, mots) {
   return h('span', { class: 'hh-hors' }, mots.length ? mots.join(', ') : 'hors plage');
 }
 
-function ligneHeure(e, lac, ev, type) {
+function ligneHeure(e, lac, ev, type, modeleId) {
   const { profil } = e;
   const favorable = ev.dir !== null && dansSecteurs(ev.dir, lac.secteurs, profil.direction.tolerance_deg);
   return h('li', { class: `hh-ligne${type === 'creneau' ? ' hh-ligne--creneau' : ''}` },
@@ -509,10 +512,20 @@ function ligneHeure(e, lac, ev, type) {
       ev.vent === null ? 'indisponible' : [h('strong', {}, ventTexte(ev.vent, profil)), ' nd'],
       ev.rafales === null ? null : h('span', { class: 'hh-raf' }, `rafales ${formatNombre(ev.rafales)}`)),
     h('span', { class: 'hh-dir' }, ev.dir === null ? 'direction indisponible' : [flecheDirection(ev.dir, favorable), ` ${formatDirection(ev.dir)}`]),
-    h('span', { class: 'hh-statut' }, texteStatutHeure(e, type, ev.aile, motsRaisons(ev))));
+    h('span', { class: 'hh-statut' }, texteStatutHeure(e, type, ev.aile, motsRaisons(ev))),
+    h('span', { class: 'hh-meteo' }, groupeMeteoPlage(e, lac, modeleId, ev.t, ev.t + 3600000)));
 }
 
-function ligneGroupe(e, lac, g) {
+/** Météo d'une plage d'heures d'un modèle (core.meteoCreneau, ciel emprunté si besoin), prête à afficher ; modèle nommé en dessous. */
+function groupeMeteoPlage(e, lac, modeleId, debut, fin) {
+  const series = e.donnees.series.filter((x) => x.lac === lac.id);
+  const m = meteoCreneau(series, modeleId, debut, fin, { profil: e.profil, emprunterCiel: true });
+  return m.heuresInconnues.length === Math.round((fin - debut) / 3600000)
+    ? h('span', { class: 'meteo-groupe' }, pictoCiel(null, 18), h('span', {}, 'météo indisponible'))
+    : groupeMeteo(m, e.profil.fuseau);
+}
+
+function ligneGroupe(e, lac, g, modeleId) {
   const { profil } = e;
   const f = profil.fuseau;
   const heures = g.fin - g.debut > 3600000 ? `${formatHeure(g.debut, f)}–${formatHeure(g.fin, f)}` : formatHeure(g.debut, f);
@@ -524,7 +537,8 @@ function ligneGroupe(e, lac, g) {
     h('span', { class: 'hg-vent' },
       g.ventMin === null ? 'vent indisponible' : h('strong', {}, intervalleVent(g.ventMin, g.ventMax, profil)),
       raf ? h('span', { class: 'hh-raf' }, ` · ${raf}`) : null),
-    h('span', { class: 'hg-dir' }, g.dir === null ? 'direction indisponible' : [flecheDirection(g.dir, favorable), ` ${formatDirection(g.dir)}`]));
+    h('span', { class: 'hg-dir' }, g.dir === null ? 'direction indisponible' : [flecheDirection(g.dir, favorable), ` ${formatDirection(g.dir)}`]),
+    h('span', { class: 'hg-meteo' }, groupeMeteoPlage(e, lac, modeleId, g.debut, g.fin)));
 }
 
 function heureParHeure(e, c, lac, ctx, idRef) {
@@ -546,11 +560,13 @@ function heureParHeure(e, c, lac, ctx, idRef) {
     const groupes = grouperHeures(evs, cren);
     const dedans = (t) => !!cren && t >= cren.debut && t < cren.fin;
     const typeDe = (ev) => (ev.orage ? 'orage' : ev.etat === 'indisponible' ? 'indisponible' : ev.etat === 'navigable' ? (dedans(ev.t) ? 'creneau' : 'court') : 'hors');
+    const toutes = meteoCreneau(e.donnees.series.filter((x) => x.lac === lac.id), id, evs[0].t, evs[evs.length - 1].t + 3600000, { profil: e.profil, emprunterCiel: true });
     remplacer(zone,
-      h('ul', { class: 'hg' }, groupes.map((g) => ligneGroupe(e, lac, g))),
+      h('p', { class: 'aide' }, `${phraseMeteo(toutes, e.profil.fuseau).modele}. Une heure sans donnée s'affiche « indisponible », jamais estimée.`),
+      h('ul', { class: 'hg' }, groupes.map((g) => ligneGroupe(e, lac, g, id))),
       h('details', { class: 'repli repli--heures' },
         h('summary', {}, 'Voir heure par heure'),
-        h('ul', { class: 'hh' }, evs.map((ev) => ligneHeure(e, lac, ev, typeDe(ev))))));
+        h('ul', { class: 'hh' }, evs.map((ev) => ligneHeure(e, lac, ev, typeDe(ev), id)))));
   };
   choix.addEventListener('change', dessiner);
   dessiner();
@@ -633,6 +649,7 @@ export function vueDetail(e, lien) {
     barreJour(e, lac, c.jour),
     orage,
     resume(e, c, evs, evolution, pluie, blocRose(e, lac, directionPrevue(e, c, ctx, serie))),
+    blocPalier(meteoDeCase(e, c, { emprunt: true })),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
     blocCommentaire(analyseCommentaire),
     lac.balise ? null : h('p', { class: 'aide note-balise' }, "Pas de balise choisie : vérifiez le vent sur place avant d'aller à l'eau."),

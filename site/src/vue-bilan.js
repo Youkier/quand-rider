@@ -8,7 +8,7 @@ import {
 } from './texte.js';
 import { donneesPerimees, alerteAile, serieDe } from './resume.js';
 import {
-  badge, formeStatut, fleche, iconeAile, texteAiles, plageTexte, ligneVent, nomAccessible, sensAffiche,
+  badge, formeStatut, fleche, iconeAile, texteAiles, plageTexte, ligneVent, nomAccessible, sensAffiche, ligneMeteo, groupeMeteo, meteoDeCase,
 } from './composants.js';
 
 const nomLac = (e, id) => (e.lacs.find((l) => l.id === id) || { nom: id }).nom;
@@ -32,6 +32,7 @@ function carteHeros(e, c) {
     h('span', { class: 'heros-lac' }, nomLac(e, c.lac)),
     h('span', { class: 'heros-heures' }, plageTexte(c.creneau, e.profil.fuseau), aile(e, c)),
     h('span', { class: 'heros-vent' }, l.texte),
+    ligneMeteo(meteoDeCase(e, c), e.profil.fuseau, { masquerCiel: true }),
     alerte ? h('span', { class: 'alerte-aile' }, alerte.texte) : null,
     h('span', { class: 'heros-bas' },
       h('span', { class: 'heros-precision' }, precisionStatut(c.statut),
@@ -119,7 +120,9 @@ function ligneBonPlan(e, c) {
         ? h('span', { class: 'plan-route' }, `${formatDuree(e.profil.temps_route_min[c.lac])} de route`) : null),
     aile(e, c),
     fleche(sens, { decorative: true }) || h('span', { class: 'fleche-vide' }),
-    h('span', { class: 'voir-detail voir-detail--ligne', 'aria-hidden': 'true' }, 'Voir le détail ›')));
+    h('span', { class: 'plan-bas' },
+      c.creneau ? groupeMeteo(meteoDeCase(e, c), e.profil.fuseau, { masquerCiel: true }) : null,
+      h('span', { class: 'voir-detail voir-detail--ligne', 'aria-hidden': 'true' }, 'Voir le détail ›'))));
 }
 
 function sectionBonsPlans(e) {

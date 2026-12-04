@@ -5,7 +5,7 @@ import {
   lienProfond, lireLienProfond, jourValide, libelleStatut, LIBELLES_STATUT, definitionStatut, formatModele,
   formatModeleCourt, formatModeleResolution, resolutionModele, descriptionModele, libelleTendance, symboleTendance, precisionStatut, formatMarge,
   formatNombre, formatValeur, formatIntervalle, formatDuree, formatHeure, formatHeureMinute,
-  formatPlage, distanceJour, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
+  formatPlage, libelleCiel, libellePalier, libellePalierCourt, messagePalier, formatTemp, formatTempIntervalle, phraseMeteo, distanceJour, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
 } from '../site/src/texte.js';
 import { FUSEAU, ts } from './aide.mjs';
 
@@ -179,4 +179,64 @@ test('resumeSpot : secteurs, balise, route (route inconnue dite)', () => {
   assert.equal(resumeSpot(b, 45), '3 directions · balise à 4,2 km · 45 min');
   assert.match(resumeSpot(eff.find((l) => l.id === 'vichy'), 20), /balise à 4,2 km/);
   assert.match(resumeSpot(eff.find((l) => l.id === 'bort'), 20), /pas de balise/);
+});
+
+test('météo : mots du ciel et du froid, ciel inconnu = « ciel n/d »', () => {
+  assert.equal(libelleCiel('clair'), 'Dégagé');
+  assert.equal(libelleCiel('orage'), 'Orage');
+  assert.equal(libelleCiel(null), 'ciel indisponible');
+  assert.equal(libellePalier('caille'), 'Ça caille');
+  assert.equal(libellePalierCourt('caille'), 'Ça caille');
+  assert.equal(messagePalier('doux'), 'Prévoir combi légère');
+  assert.equal(messagePalier('frais'), 'Prévoir combi 4/3');
+  assert.equal(messagePalier('caille'), 'Prévoir gants et cagoule');
+  assert.equal(messagePalier('gele'), 'Prévoir combi épaisse, gants, cagoule et chaussons');
+  assert.equal(libellePalier(null), 'froid n/d');
+  assert.equal(messagePalier(null), '');
+});
+
+test('météo : températures avec vrai signe moins, intervalle, inconnue = n/d', () => {
+  assert.equal(formatTemp(4.4), '4 °C');
+  assert.equal(formatTemp(-1.6), '\u22122 °C');
+  assert.equal(formatTemp(-0.2), '0 °C');
+  assert.equal(formatTemp(null), 'n/d');
+  assert.equal(formatTempIntervalle(4, 8), '4–8 °C');
+  assert.equal(formatTempIntervalle(4.2, 3.9), '4 °C');
+  assert.equal(formatTempIntervalle(-2, 3), '\u22122–3 °C');
+  assert.equal(formatTempIntervalle(null, null), 'n/d');
+});
+
+test('phraseMeteo : ligne de la carte, modèle nommé, emprunt, averse, valeurs absentes', () => {
+  const base = {
+    ciel: 'clair', cielModele: 'arpege', cielEmprunte: false, tempMin: 4, tempMax: 8, ressentiMin: 1, palier: 'gele', pluieCumul: 0,
+    heuresPluie: [], averseVers: null, heuresInconnues: [], modele: 'arpege',
+  };
+  const p = phraseMeteo(base, FUSEAU);
+  assert.equal(p.texte, 'Dégagé · 4–8 °C, ressenti 1 °C : Gelé · Prévoir combi épaisse, gants, cagoule et chaussons');
+  assert.equal(p.compact, 'ressenti 1 °C'); // le ressenti, pas l'air, à côté de la pastille
+  assert.equal(p.modele, 'Météo : ARPEGE');
+  assert.equal(p.pluie, null);
+  assert.equal(p.inconnues, null);
+  // ressenti égal à l'air : seulement la température
+  assert.equal(phraseMeteo({ ...base, tempMin: 19, tempMax: 23, ressentiMin: 19, palier: 'doux' }, FUSEAU).compact, '19–23 °C');
+  // AROME à l'accueil : ciel masqué (accueil) ou « ciel indisponible » (détail)
+  const a = phraseMeteo({ ...base, ciel: null, cielModele: null, modele: 'arome_hd', tempMin: 11, tempMax: 13, ressentiMin: 11, palier: 'frais' }, FUSEAU);
+  assert.equal(a.texte, 'ciel indisponible · 11–13 °C, ressenti 11 °C : Frais · Prévoir combi 4/3');
+  assert.equal(a.compact, '11–13 °C');
+  const acc = phraseMeteo({ ...base, ciel: null, cielModele: null, modele: 'arome_hd', tempMin: 11, tempMax: 13, ressentiMin: 11, palier: 'frais' }, FUSEAU, { masquerCiel: true });
+  assert.equal(acc.ciel, null);
+  assert.equal(acc.texte, '11–13 °C, ressenti 11 °C : Frais · Prévoir combi 4/3');
+  assert.equal(a.modele, 'Météo : AROME HD');
+  // ciel emprunté nommé
+  const e = phraseMeteo({ ...base, ciel: 'nuageux', cielModele: 'arpege', cielEmprunte: true, modele: 'arome_hd' }, FUSEAU);
+  assert.equal(e.modele, 'Météo : AROME HD · ciel : ARPEGE');
+  // averse et cumul
+  const av = phraseMeteo({ ...base, ciel: 'pluie', averseVers: ts('2026-12-10', 14), pluieCumul: 2.4, heuresPluie: [ts('2026-12-10', 14)] }, FUSEAU);
+  assert.match(av.texte, /^Averse vers 14 h · /);
+  assert.equal(av.pluie, 'pluie 2,4 mm');
+  // tout inconnu
+  const nd = phraseMeteo({ ...base, ciel: null, tempMin: null, tempMax: null, ressentiMin: null, palier: null, pluieCumul: null, heuresInconnues: [1, 2] }, FUSEAU);
+  assert.equal(nd.texte, 'ciel indisponible · température n/d');
+  assert.equal(nd.inconnues, '2 heures sans donnée');
+  assert.equal(phraseMeteo(null, FUSEAU), null);
 });

@@ -69,6 +69,17 @@ const DESACCORD_PRESSION = { 5: { ecmwf_ifs: 6, gem: -1 } };
 // Pluie du jour (mm sur la journée) : tous les modèles le jour 3 ; deux modèles seulement le jour 4.
 const PLUIE_JOUR = { 3: null, 4: { ecmwf_ifs: 5, icon_global: 4 } };
 
+// Météo FICTIVE du mode 2, pour montrer les quatre paliers de froid, la pluie, une averse, la bruine, le brouillard et l'orage.
+// Température de base (°C) de chaque jour k (+ 1 °C par 2 h après 8 h) : Gelé (0), Ça caille (1), Frais (2, 4, 8), Doux (7).
+const TEMP_JOUR = [1, 8.5, 11, 6, 12, 10, 10, 18, 12.5, 14, 14];
+// Code météo WMO de la journée (hors AROME) : 2 partiellement nuageux, 3 couvert, 51 bruine, 45 brouillard, 0 dégagé.
+const CODE_JOUR = { 0: 0, 1: 2, 2: 3, 3: 3, 4: 51, 7: 0, 8: 45 };
+// Pluie fictive par lac et jour : { heure locale: mm }. Averse d'une heure à Aydat (jour 1), pluie de 10 h à 17 h à Vichy (jour 2).
+const PLUIE_LAC = {
+  aydat: { 1: { 14: 2.4 } },
+  vichy: { 2: { 10: 0.8, 11: 0.9, 12: 1.1, 13: 0.9, 14: 0.8, 15: 0.7, 16: 0.7, 17: 0.6 } },
+};
+
 function pressionA(modele, k, hl) {
   const m = PRESSION_MIDI[k];
   if (m === undefined) return null;
@@ -77,7 +88,9 @@ function pressionA(modele, k, hl) {
   const ecart = (ECART_PRESSION[modele] || 0) + ((DESACCORD_PRESSION[k] || {})[modele] || 0);
   return Math.round((m + ecart + (pente * (hl - 12)) / 24) * 10) / 10;
 }
-function pluieA(modele, k, hl) {
+function pluieA(modele, k, hl, lacId) {
+  const lacHeures = PLUIE_LAC[lacId] && PLUIE_LAC[lacId][k];
+  if (lacHeures) return lacHeures[hl] || 0;
   if (!(k in PLUIE_JOUR) || hl < 8 || hl > 20) return 0;
   const par = PLUIE_JOUR[k];
   const total = par === null ? 6 : (par[modele] || 0);
@@ -105,8 +118,14 @@ function heuresDuJour(lac, modele, k, spec, j, complet) {
     const o = { t, vent, dir: secteurCentre(lac) + (navig ? (hl % 3) * 2 : 0) };
     if (complet) {
       const orage = spec && spec.orage && spec.orage.includes(hl);
-      Object.assign(o, { rafales: vent + 4, temp: 3 + Math.max(0, hl - 8) / 2, pluie: pluieA(modele, k, hl), cape: orage ? 1500 : 0 });
-      if (modele !== 'arome_hd') { o.code = 0; o.pression = pressionA(modele, k, hl); }
+      const pluie = pluieA(modele, k, hl, lac.id);
+      const temp = (TEMP_JOUR[k] ?? 5) + Math.max(0, hl - 8) / 2;
+      Object.assign(o, { rafales: vent + 4, temp, pluie, cape: orage ? 1500 : 0 });
+      if (modele !== 'arome_hd') {
+        const pluvieux = PLUIE_LAC[lac.id] && PLUIE_LAC[lac.id][k];
+        o.code = orage ? 95 : pluvieux ? (pluie >= 0.5 ? 63 : 3) : (CODE_JOUR[k] ?? 0);
+        o.pression = pressionA(modele, k, hl);
+      }
     }
     sortie.push(o);
   }

@@ -101,6 +101,23 @@
       "route_max_min": 180
     }
   },
+  "meteo": {
+    "statut": "paliers « plus frileux » proposés par l'ergonome, validés par Mathieu le 2026-12-04 ; à recaler au rodage (docs/meteo-visuelle.md)",
+    "paliers_ressenti_c": {
+      "doux": 17,
+      "frais": 11,
+      "caille": 5
+    },
+    "pluie_mm": {
+      "bruine": 0.1,
+      "pluie": 0.5
+    },
+    "ressenti": {
+      "temp_max_c": 10,
+      "vent_min_kmh": 4.8,
+      "source": "refroidissement éolien d'Environnement Canada : R = 13,12 + 0,6215·T − 11,37·V^0,16 + 0,3965·T·V^0,16 (V en km/h), valable pour T <= 10 °C et V >= 4,8 km/h"
+    }
+  },
   "previsions": {
     "portee_jours": 11,
     "modeles": ["arome_hd", "arpege", "icon_eu", "icon_global", "ecmwf_ifs", "gfs", "gem"],

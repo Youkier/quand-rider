@@ -104,3 +104,14 @@ test('balise.rayon_max_km : présent (11 km) et contrôlé', () => {
   delete absent.balise;
   assert.ok(validerConfig(absent, lacs).some((m) => m.includes('balise.rayon_max_km')));
 });
+
+test('validerConfig contrôle la section meteo', () => {
+  const e = validerConfig(appliquerReglages(profil, {
+    meteo: { paliers_ressenti_c: { doux: 5, frais: 11, caille: 17 }, pluie_mm: { bruine: 0.5, pluie: 0.1 }, ressenti: { vent_min_kmh: -1 } },
+  }), lacs);
+  for (const attendu of ['meteo.paliers_ressenti_c : seuils dans le désordre', 'meteo.pluie_mm : bruine >= pluie', 'meteo.ressenti.vent_min_kmh']) {
+    assert.ok(e.some((m) => m.includes(attendu)), attendu);
+  }
+  const sans = { ...profil }; delete sans.meteo;
+  assert.ok(validerConfig(sans, lacs).some((m) => m.includes('meteo.')));
+});

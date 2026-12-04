@@ -4,9 +4,10 @@
 import { h, s } from './dom.js';
 import {
   libelleStatut, libelleTendance, symboleTendance, formatIntervalle, formatDirection, formatValeur,
-  formatHeure, jourLong, formatNombre, formatMarge,
+  formatHeure, jourLong, formatNombre, formatMarge, phraseMeteo, libelleCiel, libellePalier, libellePalierCourt, messagePalier,
+  formatTemp,
 } from './texte.js';
-import { dansSecteurs, indicesSecteurs, POINTS_ROSE, PAS_ROSE_DEG } from './core.js';
+import { dansSecteurs, indicesSecteurs, POINTS_ROSE, PAS_ROSE_DEG, meteoCreneau } from './core.js';
 import { resumeCreneau, serieDe, nomAile, intervalleVent } from './resume.js';
 
 const FORMES = {
@@ -74,13 +75,12 @@ export function plageTexte(creneau, fuseau) {
   return `${formatHeure(creneau.debut, fuseau)} – ${formatHeure(creneau.fin, fuseau)}`;
 }
 
-/** Ligne « 14–17 nd ↗ SO · 5 °C air » d'un créneau (valeurs absentes : « indisponible »). */
+/** Ligne « 14–17 nd · SO » d'un créneau (valeurs absentes : « indisponible »). La météo a sa propre ligne (ligneMeteo). */
 export function ligneVent(e, c) {
   const r = resumeCreneau(c.creneau, serieDeLaCase(e, c), e.profil);
   const vent = intervalleVent(r.ventMin, r.ventMax, e.profil);
   const dir = r.dir === null ? 'direction indisponible' : formatDirection(r.dir);
-  const temp = r.tempMin === null ? 'air : indisponible' : `${formatIntervalle(r.tempMin, r.tempMax, '°C')} air`;
-  return { vent, dir, temp, rafales: r.rafalesMax, ailes: r.ailes, texte: `${vent} · ${dir} · ${temp}` };
+  return { vent, dir, rafales: r.rafalesMax, ailes: r.ailes, texte: `${vent} · ${dir}` };
 }
 
 /** Titre court d'une case : « Aydat, samedi 13 décembre ». */
@@ -235,6 +235,150 @@ export function roseChoix({ coches, surBascule, taille = 300, titre = 'Choix des
   });
   return s('svg', { class: 'rose rose--choix', viewBox: '0 0 120 120', width: taille, height: taille, role: 'group', 'aria-label': titre, focusable: 'false' },
     ...groupes, ...lettresRose(11));
+}
+
+// ---------------------------------------------------------------- météo visuelle : pictos et bonhomme
+
+const TRAIT = { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+const CHEMIN_NUAGE = 'M7 18 H17.2 A3.6 3.6 0 0 0 17.4 10.8 A5.4 5.4 0 0 0 7 12.1 A3.1 3.1 0 0 0 7 18 Z';
+const nuage = (dy = 0, extra = {}) => s('g', { transform: `translate(0 ${dy})` }, s('path', { d: CHEMIN_NUAGE, ...TRAIT, ...extra }));
+
+const PICTOS_CIEL = {
+  clair: () => [
+    s('circle', { cx: 12, cy: 12, r: 4.2, ...TRAIT }),
+    s('path', { d: 'M12 2.8 V5 M12 19 V21.2 M2.8 12 H5 M19 12 H21.2 M5.5 5.5 L7 7 M17 17 L18.5 18.5 M18.5 5.5 L17 7 M7 17 L5.5 18.5', ...TRAIT })],
+  nuageux: () => [nuage(0)],
+  pluie: () => [nuage(-3), s('path', { d: 'M8.5 18.5 L7.5 21.5 M12.5 18.5 L11.5 21.5 M16.5 18.5 L15.5 21.5', ...TRAIT, 'stroke-width': 2 })],
+  bruine: () => [nuage(-3), s('path', { d: 'M8 19.5 V19.6 M12 21 V21.1 M16 19.5 V19.6', ...TRAIT, 'stroke-width': 2.8 })],
+  neige: () => [nuage(-3), s('path', { d: 'M8 18.8 V21.8 M6.5 20.3 H9.5 M12 18.8 V21.8 M10.5 20.3 H13.5 M16 18.8 V21.8 M14.5 20.3 H17.5', ...TRAIT, 'stroke-width': 1.5 })],
+  brouillard: () => [s('path', { d: 'M5 8 H16 M3.5 12 H20.5 M6 16 H19 M9 20 H17', ...TRAIT, 'stroke-width': 2 })],
+  orage: () => [nuage(-3), s('path', { d: 'M13 14 L9.2 19.4 H12.6 L11 23 L16 17.2 H12.4 Z', fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 0.6, 'stroke-linejoin': 'round' })],
+  nd: () => [nuage(0, { 'stroke-dasharray': '2.6 2.4' })],
+};
+
+/** Picto du ciel (SVG 24 px, décoratif : le mot « Dégagé », « Pluie »... est toujours écrit à côté). Ciel inconnu : nuage en pointillé. */
+export function pictoCiel(ciel, taille = 24) {
+  const k = PICTOS_CIEL[ciel] ? ciel : 'nd';
+  return s('svg', { class: `picto picto--ciel picto--${k}`, viewBox: '0 0 24 24', width: taille, height: taille, 'aria-hidden': 'true', focusable: 'false' }, ...PICTOS_CIEL[k]());
+}
+
+const thermometre = (graduations) => [
+  s('path', { d: 'M10 14.2 V5 A2 2 0 0 1 14 5 V14.2 A4 4 0 1 1 10 14.2 Z', ...TRAIT }),
+  s('path', { d: 'M12 9 V17.5', ...TRAIT, 'stroke-width': 2.4 }),
+  s('circle', { cx: 12, cy: 18, r: 1.9, fill: 'currentColor' }),
+  s('path', { d: graduations === 1 ? 'M16.5 7.5 H19' : 'M16.5 5.5 H19 M16.5 9.5 H19', ...TRAIT })];
+const emmitoufle = (flocon) => [
+  s('circle', { cx: 12, cy: 10.5, r: 4.2, ...TRAIT }),
+  s('path', { d: 'M7.6 9.4 A4.6 4.6 0 0 1 16.4 9.4 Z', fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linejoin': 'round' }),
+  s('circle', { cx: 12, cy: 4.2, r: 1.3, fill: 'currentColor' }),
+  s('path', { d: 'M6 22.5 V19 A6 4 0 0 1 18 19 V22.5', ...TRAIT }),
+  flocon ? s('path', { d: 'M20.5 3 V8 M18 5.5 H23 M18.8 3.8 L22.2 7.2 M22.2 3.8 L18.8 7.2', ...TRAIT, 'stroke-width': 1.2 }) : null];
+const PICTOS_FROID = {
+  doux: () => thermometre(1), frais: () => thermometre(2), caille: () => emmitoufle(false), gele: () => emmitoufle(true),
+};
+
+/** Picto du froid (SVG 24 px, décoratif) : thermomètre à un trait (Doux), à deux traits (Frais), bonhomme emmitouflé (Ça caille, Gelé). */
+export function pictoFroid(palier, taille = 24) {
+  const k = PICTOS_FROID[palier] ? palier : null;
+  const dessin = k ? PICTOS_FROID[k]() : [s('path', { d: 'M5 12 H19', ...TRAIT, 'stroke-dasharray': '2.6 2.4' })];
+  return s('svg', { class: `picto picto--froid picto--${k || 'nd'}`, viewBox: '0 0 24 24', width: taille, height: taille, 'aria-hidden': 'true', focusable: 'false' }, ...dessin);
+}
+
+/** Pastille du palier : picto, nom et teinte du palier ; le mot porte l'information. `court` : nom abrégé (bons plans). */
+export function pastillePalier(palier, { court = false } = {}) {
+  const k = PALIERS_CONNUS.includes(palier) ? palier : 'nd';
+  return h('span', { class: `palier-puce palier--${k}` }, pictoFroid(palier, 18),
+    h('span', {}, court ? libellePalierCourt(palier) : libellePalier(palier)));
+}
+const PALIERS_CONNUS = ['doux', 'frais', 'caille', 'gele'];
+
+const rect = (x, y, w, hh, classe, rx = 6, extra = {}) => s('rect', { x, y, width: w, height: hh, rx, class: classe, ...extra });
+const FLOCON = (x, y) => s('path', { d: `M${x} ${y - 6} V${y + 6} M${x - 5.2} ${y - 3} L${x + 5.2} ${y + 3} M${x + 5.2} ${y - 3} L${x - 5.2} ${y + 3}`, class: 'bh-flocon' });
+
+/**
+ * Bonhomme illustré (SVG), dont la tenue suit le palier : t-shirt et short (Doux), combi (Frais), combi, bonnet et gants
+ * (Ça caille), plus cagoule, nez rouge, frissons et flocons (Gelé). Décoratif : le palier est écrit à côté.
+ */
+export function bonhomme(palier, taille = 120) {
+  const long = palier !== 'doux';
+  const bonnet = palier === 'caille' || palier === 'gele';
+  const gele = palier === 'gele';
+  const tenue = long ? 'bh bh-combi' : 'bh bh-tshirt';
+  const bras = (x, rot, cx) => s('g', { transform: `rotate(${rot} ${cx} 58)` },
+    rect(x, 56, 13, 40, 'bh bh-peau'),
+    rect(x, 56, 13, long ? 40 : 15, tenue),
+    s('circle', { cx: x + 6.5, cy: 98, r: 7, class: bonnet ? 'bh bh-gant' : 'bh bh-peau' }));
+  let bouche;
+  if (palier === 'doux') bouche = s('path', { d: 'M52 40 Q60 48 68 40', class: 'bh-ligne' });
+  else if (palier === 'frais') bouche = s('path', { d: 'M54 42 H66', class: 'bh-ligne' });
+  else if (palier === 'caille') bouche = s('path', { d: 'M52 43 Q56 39 60 43 T68 43', class: 'bh-ligne' });
+  else bouche = s('path', { d: 'M52 43 L55 39 L58 43 L61 39 L64 43 L67 39', class: 'bh-ligne' });
+  const yeux = palier === 'doux'
+    ? s('path', { d: 'M48 29 H58 M62 29 H72 M50 29 L52 25 M70 29 L68 25', class: 'bh-lunettes' })
+    : [s('circle', { cx: 53, cy: 29, r: 2.2, class: 'bh-oeil' }), s('circle', { cx: 67, cy: 29, r: 2.2, class: 'bh-oeil' })];
+  return s('svg', { class: `bonhomme bonhomme--${palier || 'nd'}`, viewBox: '0 0 120 150', width: taille, height: Math.round(taille * 1.25), 'aria-hidden': 'true', focusable: 'false' },
+    // jambes et pieds
+    rect(46, 98, 13, 42, 'bh bh-peau'), rect(61, 98, 13, 42, 'bh bh-peau'),
+    long ? [rect(46, 98, 13, 42, tenue), rect(61, 98, 13, 42, tenue)] : rect(44, 96, 32, 18, 'bh bh-short', 5),
+    s('ellipse', { cx: 51, cy: 142, rx: 10, ry: 5, class: 'bh bh-pied' }), s('ellipse', { cx: 69, cy: 142, rx: 10, ry: 5, class: 'bh bh-pied' }),
+    // torse, bras
+    rect(42, 54, 36, 50, tenue, 10),
+    bras(26, 12, 32), bras(81, -12, 88),
+    // tête
+    s('circle', { cx: 60, cy: 32, r: 17, class: 'bh bh-peau' }),
+    yeux, bouche,
+    gele ? s('circle', { cx: 60, cy: 36, r: 3, class: 'bh bh-nez' }) : null,
+    gele ? rect(43, 46, 34, 10, 'bh bh-cagoule', 5) : null,
+    bonnet ? [s('path', { d: 'M43 28 A17 17 0 0 1 77 28 Z', class: 'bh bh-bonnet' }), rect(42, 24, 36, 8, 'bh bh-bonnet', 4), s('circle', { cx: 60, cy: 11, r: 6, class: 'bh bh-bonnet' })] : null,
+    gele ? [FLOCON(16, 28), FLOCON(104, 40), FLOCON(14, 96), FLOCON(106, 104),
+      s('path', { d: 'M10 60 q-4 4 0 8 M110 66 q4 4 0 8', class: 'bh-ligne bh-frisson' })] : null,
+    palier === 'doux' ? [s('circle', { cx: 100, cy: 20, r: 8, class: 'bh bh-soleil' }),
+      s('path', { d: 'M100 6 V9 M100 31 V34 M86 20 H89 M111 20 H114 M90 10 L92 12 M108 28 L110 30 M110 10 L108 12 M90 30 L92 28', class: 'bh-ligne bh-rayon' })] : null);
+}
+
+/**
+ * Ligne météo d'un créneau (carte « Meilleur créneau », détail) : picto du ciel et son mot, température et ressenti, pastille du
+ * palier et son message, pluie, puis le modèle. `m` = core.meteoCreneau (ou null : rien).
+ */
+export function ligneMeteo(m, fuseau, { masquerCiel = false } = {}) {
+  const p = phraseMeteo(m, fuseau, { masquerCiel });
+  if (!p) return null;
+  return h('span', { class: 'meteo' },
+    h('span', { class: 'meteo-ligne' },
+      p.ciel ? h('span', { class: 'meteo-ciel' }, pictoCiel(m.averseVers !== null ? 'pluie' : m.ciel, 22), h('span', {}, p.ciel)) : null,
+      h('span', { class: 'meteo-temp' }, p.temp, p.ressenti ? `, ${p.ressenti}` : null),
+      m.palier ? h('span', { class: 'meteo-froid' }, pastillePalier(m.palier), h('span', { class: 'meteo-message' }, p.message)) : null),
+    h('span', { class: 'meteo-sous' }, [p.pluie, p.modele, p.inconnues].filter(Boolean).join(' · ')));
+}
+
+/** Groupe compact (bons plans, groupes d'heures) : ciel (picto et mot), température, palier abrégé. */
+export function groupeMeteo(m, fuseau, { modele = false, masquerCiel = false } = {}) {
+  const p = phraseMeteo(m, fuseau, { masquerCiel });
+  if (!p) return null;
+  return h('span', { class: 'meteo-groupe' },
+    p.ciel ? h('span', { class: 'meteo-ciel' }, pictoCiel(m.averseVers !== null ? 'pluie' : m.ciel, 18), h('span', {}, p.ciel)) : null,
+    h('span', {}, p.compact),
+    m.palier ? pastillePalier(m.palier, { court: true }) : null,
+    p.pluie ? h('span', {}, p.pluie) : null,
+    modele ? h('span', { class: 'meteo-sous' }, p.modele) : null);
+}
+
+/**
+ * Météo d'un créneau de case (résultat de core.meteoCreneau) ; null sans créneau. `emprunt` : le ciel peut venir du modèle
+ * suivant qui a un code (détail) ; sans emprunt (accueil), le ciel d'AROME reste « ciel n/d ».
+ */
+export function meteoDeCase(e, c, { emprunt = false } = {}) {
+  if (!c.creneau || !c.modele) return null;
+  const series = e.donnees.series.filter((x) => x.lac === c.lac);
+  return meteoCreneau(series, c.modele, c.creneau.debut, c.creneau.fin, { profil: e.profil, emprunterCiel: emprunt });
+}
+
+/** Bloc du détail : petit bonhomme et une phrase sur le ressenti et l'eau (le palier et son message sont dans l'en-tête). */
+export function blocPalier(m) {
+  if (!m || !m.palier) return null;
+  return h('div', { class: `palier-bloc palier--${m.palier}` },
+    bonhomme(m.palier, 64),
+    h('p', { class: 'palier-aide' }, `Ressenti ${formatTemp(m.ressentiMin)} au plus bas (air et vent moyen). L'eau n'est pas comptée.`));
 }
 
 export { formatNombre, formatValeur };
