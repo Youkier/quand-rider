@@ -42,7 +42,7 @@ test('construireUrls R1 : api forecast, 7 modèles, variables, soleil, portée d
   assert.equal(q.get('models'),
     'meteofrance_arome_france_hd,meteofrance_arpege_europe,icon_eu,icon_global,ecmwf_ifs,gfs_seamless,gem_global');
   assert.equal(q.get('hourly'),
-    'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cape,weather_code');
+    'wind_speed_10m,wind_gusts_10m,wind_direction_10m,temperature_2m,precipitation,cape,weather_code,pressure_msl');
 });
 
 test('construireUrls R2 : previous-runs-api, 6 modèles sans AROME, vent et direction previous_day1..7, 7 jours', () => {

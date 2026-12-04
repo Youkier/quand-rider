@@ -10,7 +10,7 @@ import { normaliser, normaliserBalise } from './openmeteo.js';
 import { jourLocal } from './core.js';
 
 // « Maintenant » figé : 3 déc. 2026, 9 h (Paris), premier jour des réponses enregistrées.
-export const MAINTENANT_EXEMPLE = Date.parse('2026-12-03T08:00:00Z');
+export const MAINTENANT_EXEMPLE = Date.parse('2026-12-04T08:00:00Z');
 export const LACS_EXEMPLE_REEL = ['aydat', 'vichy'];
 const H = 3600000;
 const JOUR = 24 * H;
@@ -58,6 +58,28 @@ const PORTEE_MODELE = { arome_hd: 2, arpege: 4, icon_eu: 5, icon_global: 7, ecmw
 const SANS_ARCHIVE = ['arome_hd'];
 const ECART_MODELE = { arome_hd: 0.5, arpege: -0.5, icon_eu: 0, icon_global: 0.5, ecmwf_ifs: -0.5, gfs: 0.5, gem: -1 };
 const CALME = 5;
+// Pression au niveau de la mer (hPa) à midi de chaque jour (k = 0 à 10), FICTIVE : anticyclone, puis baisse marquée avec pluie
+// (jours 3 et 4), remontée, et désaccord des modèles le jour 5. AROME ne fournit pas la pression.
+const PRESSION_MIDI = [1034, 1035, 1033, 1027, 1018, 1025, 1030, 1031, 1030, 1029, 1028];
+const ECART_PRESSION = { arpege: 0.4, icon_eu: -0.3, icon_global: 0.2, ecmwf_ifs: 0, gfs: -0.5, gem: 0.3 };
+const DESACCORD_PRESSION = { 5: { ecmwf_ifs: 6, gem: -1 } };
+// Pluie du jour (mm sur la journée) : tous les modèles le jour 3 ; deux modèles seulement le jour 4.
+const PLUIE_JOUR = { 3: null, 4: { ecmwf_ifs: 5, icon_global: 4 } };
+
+function pressionA(modele, k, hl) {
+  const m = PRESSION_MIDI[k];
+  if (m === undefined) return null;
+  const voisin = hl >= 12 ? PRESSION_MIDI[k + 1] : PRESSION_MIDI[k - 1];
+  const pente = voisin === undefined ? 0 : (hl >= 12 ? voisin - m : m - voisin);
+  const ecart = (ECART_PRESSION[modele] || 0) + ((DESACCORD_PRESSION[k] || {})[modele] || 0);
+  return Math.round((m + ecart + (pente * (hl - 12)) / 24) * 10) / 10;
+}
+function pluieA(modele, k, hl) {
+  if (!(k in PLUIE_JOUR) || hl < 8 || hl > 20) return 0;
+  const par = PLUIE_JOUR[k];
+  const total = par === null ? 6 : (par[modele] || 0);
+  return Math.round((total / 13) * 100) / 100;
+}
 
 function heureParis(t) { return (new Date(t).getUTCHours() + 1) % 24; } // décembre : UTC+1, pas de changement d'heure
 
@@ -68,7 +90,7 @@ function secteurCentre(lac) {
 
 // Heures d'un jour k pour un modèle, avec le vent du run `j` (0 = courant).
 function heuresDuJour(lac, modele, k, spec, j, complet) {
-  const debut = Date.parse('2026-12-02T23:00:00Z') + k * JOUR; // minuit de Paris
+  const debut = Date.parse('2026-12-03T23:00:00Z') + k * JOUR; // minuit de Paris
   const sortie = [];
   for (let i = 0; i < 24; i++) {
     const t = debut + i * H;
@@ -80,8 +102,8 @@ function heuresDuJour(lac, modele, k, spec, j, complet) {
     const o = { t, vent, dir: secteurCentre(lac) + (navig ? (hl % 3) * 2 : 0) };
     if (complet) {
       const orage = spec && spec.orage && spec.orage.includes(hl);
-      Object.assign(o, { rafales: vent + 4, temp: 3 + Math.max(0, hl - 8) / 2, pluie: 0, cape: orage ? 1500 : 0 });
-      if (modele !== 'arome_hd') o.code = 0;
+      Object.assign(o, { rafales: vent + 4, temp: 3 + Math.max(0, hl - 8) / 2, pluie: pluieA(modele, k, hl), cape: orage ? 1500 : 0 });
+      if (modele !== 'arome_hd') { o.code = 0; o.pression = pressionA(modele, k, hl); }
     }
     sortie.push(o);
   }
@@ -95,7 +117,7 @@ function scenarioFictif(lacs, soleilFixture) {
   const soleil = lacs.map((lac) => {
     const jours = {};
     for (let k = 0; k < NB_JOURS; k++) {
-      const d = new Date(Date.UTC(2026, 11, 3 + k)).toISOString().slice(0, 10);
+      const d = new Date(Date.UTC(2026, 11, 4 + k)).toISOString().slice(0, 10);
       jours[d] = { lever: ref.lever + k * JOUR, coucher: ref.coucher + k * JOUR };
     }
     return { lac: lac.id, jours };

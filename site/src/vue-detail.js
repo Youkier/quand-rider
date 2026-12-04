@@ -1,16 +1,16 @@
 // vue-detail.js : détail d'un lac et d'un jour (lien profond ?lac=<id>&jour=AAAA-MM-JJ).
-// De haut en bas : en-tête fixe (retour, lac, jour et flèches), résumé, emplacement du commentaire d'analyse,
+// De haut en bas : en-tête fixe (retour, lac, jour et flèches), résumé, commentaire d'analyse automatique,
 // « pourquoi » (une ligne par modèle), graphique de convergence, heure par heure en liste, « Plus d'infos » replié.
 // Aucune règle de calcul : tout vient de core.js (la page dessine et met en forme).
 
 import { h, s, remplacer } from './dom.js';
 import {
-  analyserJour, dansSecteurs, ecartJours, margeJour, tendance as calculerTendance, convergence, heureLocale,
+  analyserJour, analyseSituation, pluieAnnoncee, dansSecteurs, ecartJours, margeJour, tendance as calculerTendance, convergence, heureLocale,
 } from './core.js';
 import {
   libelleTendance, libelleStatut, formatModele, formatModeleResolution, formatModeleCourt, descriptionModele,
   formatNombre, formatValeur, formatIntervalle, formatHeure, formatHeureMinute, formatDirection, formatDateHeure, formatMarge,
-  jourLong, jourCourt, jourMoyen, distanceJour,
+  jourLong, jourCourt, jourMoyen, distanceJour, phraseAnalyse, detailAnalyse,
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
@@ -173,7 +173,7 @@ function barreJour(e, lac, jour) {
 
 // ---------------------------------------------------------------- résumé
 
-function resume(e, c, evs, evolution) {
+function resume(e, c, evs, evolution, pluie) {
   const sens = sensAffiche(c);
   const ailes = texteAiles(e, c);
   const infos = c.creneau ? ligneVent(e, c) : null;
@@ -190,16 +190,25 @@ function resume(e, c, evs, evolution) {
     c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),
       ailes ? h('span', { class: 'aile' }, iconeAile(), h('span', {}, ailes)) : null) : null,
     infos ? h('p', { class: 'detail-vent' }, `${infos.vent} · ${infos.dir} · ${infos.temp}`) : null,
-    ligne ? h('p', { class: 'detail-aile' }, ligne) : null);
+    ligne ? h('p', { class: 'detail-aile' }, ligne) : null,
+    c.creneau && pluie && pluie.pendantCreneau
+      ? h('p', { class: 'detail-pluie' }, `Pluie annoncée de ${formatHeure(pluie.debut, e.profil.fuseau)} à ${formatHeure(pluie.fin, e.profil.fuseau)} (${pluie.avec} modèle${pluie.avec > 1 ? 's' : ''} sur ${pluie.nb})`) : null);
 }
 
 /**
- * Emplacement du commentaire d'analyse automatique (pression, vent, pluie, accord des modèles).
- * Vide et caché tant que le commentaire n'est pas branché : y mettre le texte, marqué « analyse automatique »,
- * puis retirer l'attribut hidden.
+ * Commentaire d'analyse automatique : phrase simple (texte.phraseAnalyse) puis un repli « Détail de l'analyse »
+ * (pression, tendances, modèles, origine des règles). Les éléments viennent de core.analyseSituation. Caché si aucun
+ * modèle ne couvre le jour.
  */
-function emplacementCommentaire() {
-  return h('div', { class: 'commentaire-analyse', id: 'commentaire-analyse', hidden: true });
+function blocCommentaire(analyse) {
+  const phrase = phraseAnalyse(analyse);
+  if (!phrase) return h('div', { class: 'commentaire-analyse', id: 'commentaire-analyse', hidden: true });
+  const detail = detailAnalyse(analyse);
+  return h('div', { class: 'commentaire-analyse', id: 'commentaire-analyse' },
+    h('p', { class: 'commentaire-texte' }, phrase),
+    detail.length ? h('details', { class: 'commentaire-regles' },
+      h('summary', {}, "Détail de l'analyse"),
+      h('ul', { class: 'aide commentaire-detail' }, detail.map((l) => h('li', {}, l)))) : null);
 }
 
 // ---------------------------------------------------------------- « pourquoi » : une ligne par modèle
@@ -574,6 +583,10 @@ export function vueDetail(e, lien) {
   const seriesLac = e.donnees.series.filter((x) => x.lac === lac.id);
   const evolution = c.creneau && plage.finH > plage.debutH ? convergence(seriesLac, c.jour, plage.debutH, plage.finH, ctx).evolution : null;
 
+  const ctxCommentaire = { ...ctx, creneau: c.creneau };
+  const pluie = pluieAnnoncee(seriesLac, c.jour, ctxCommentaire);
+  const analyseCommentaire = analyseSituation(seriesLac, c.jour, ctxCommentaire);
+
   const orage = orages.length
     ? h('p', { class: 'bandeau-orage', role: 'alert' },
       h('strong', {}, 'ORAGE prévu'),
@@ -584,9 +597,9 @@ export function vueDetail(e, lien) {
     enteteHaut(e, lac, c.jour),
     barreJour(e, lac, c.jour),
     orage,
-    resume(e, c, evs, evolution),
+    resume(e, c, evs, evolution, pluie),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
-    emplacementCommentaire(),
+    blocCommentaire(analyseCommentaire),
     heureParHeure(e, c, lac, ctx, idRef),
     pourquoi(e, c, lac, ctx, k),
     c.parModele.some((m) => m.couvert) ? blocConvergence(e, lac, c, ctx, plage) : null,

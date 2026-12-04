@@ -45,6 +45,7 @@ const CHAMPS = {
   precipitation: 'pluie',
   cape: 'cape',
   weather_code: 'code',
+  pressure_msl: 'pression',
 };
 const VARIABLES_COURANT = Object.keys(CHAMPS);
 const VARIABLES_HISTORIQUE = ['wind_speed_10m', 'wind_direction_10m'];

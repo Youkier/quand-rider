@@ -819,6 +819,251 @@ export function changements(etatPrecedent, leBilan) {
   return { aNotifier, nouvelEtat };
 }
 
+// ---------------------------------------------------------------- commentaire d'analyse (pression, tendance, passage perturbé)
+
+const arrondir2 = (x) => Math.round(x * 100) / 100;
+
+/** Valeur numérique de `champ` à l'heure locale `h` du jour, ou null (absent, null, heure manquante). */
+function valeurA(serie, jour, h, champ, fuseau) {
+  for (const x of serie.heures) {
+    if (heureLocale(x.t, fuseau) === h && jourLocal(x.t, fuseau) === jour) return estNombre(x[champ]) ? x[champ] : null;
+  }
+  return null;
+}
+
+/** Vent moyen et direction moyenne (moyenne vectorielle pondérée par le vent) de [debutH, finH[ ; null si une heure manque. */
+function ventEtDirection(serie, jour, debutH, finH, fuseau) {
+  const parHeure = new Map();
+  for (const x of serie.heures) {
+    if (jourLocal(x.t, fuseau) !== jour) continue;
+    const hl = heureLocale(x.t, fuseau);
+    if (hl < debutH || hl >= finH) continue;
+    if (!estNombre(x.vent) || !estNombre(x.dir)) return null;
+    if (!parHeure.has(hl)) parHeure.set(hl, x);
+  }
+  let somme = 0; let u = 0; let v = 0;
+  for (let hl = debutH; hl < finH; hl++) {
+    const x = parHeure.get(hl);
+    if (!x) return null;
+    somme += x.vent;
+    u += x.vent * Math.sin((x.dir * Math.PI) / 180);
+    v += x.vent * Math.cos((x.dir * Math.PI) / 180);
+  }
+  const n = finH - debutH;
+  const dir = u === 0 && v === 0 ? null : mod360((Math.atan2(u, v) * 180) / Math.PI);
+  return { vent: somme / n, dir };
+}
+
+/** Cumul de pluie (mm) entre lever et coucher ; null si le soleil est inconnu ou si une heure de jour n'a pas de pluie. */
+function pluieDuJour(serie, jour, ctx) {
+  const s = ctx.soleil && ctx.soleil.jours && ctx.soleil.jours[jour];
+  if (!s || !estNombre(s.lever) || !estNombre(s.coucher)) return null;
+  const fuseau = ctx.profil.fuseau;
+  let total = 0; let n = 0;
+  for (const x of serie.heures) {
+    if (jourLocal(x.t, fuseau) !== jour || x.t < s.lever || x.t > s.coucher) continue;
+    if (!estNombre(x.pluie)) return null;
+    total += x.pluie; n++;
+  }
+  return n ? total : null;
+}
+
+/** Séries du run courant (decalage 0), dans l'ordre du profil, qui couvrent toutes les heures de jour. */
+function seriesCouvrantes(seriesLac, jour, ctx) {
+  const courantes = (seriesLac || []).filter((x) => (x.decalage ?? 0) === 0);
+  const sortie = [];
+  for (const id of ctx.profil.previsions.modeles) {
+    const s = courantes.find((x) => x.modele === id);
+    if (s && analyserJour(s, jour, ctx).couvert) sortie.push(s);
+  }
+  return sortie;
+}
+
+/**
+ * Pluie annoncée pendant le jour : heures de jour où au moins la moitié des modèles couvrants (qui ont une valeur cette
+ * heure-là) donnent une pluie >= note_qualite.references.pluie_seche_mm. Heures consécutives = un bloc ; on garde le bloc
+ * qui touche le créneau (ctx.creneau = { debut, fin } en ms, facultatif), sinon le plus long. Jour J : heures passées ignorées.
+ * Résultat : { debut, fin, avec, nb, pendantCreneau:boolean|null, creneau:{debut,fin}|null } ou null.
+ * `avec` = modèles qui voient de la pluie dans le bloc ; `nb` = modèles qui ont une valeur de pluie dans le bloc.
+ */
+export function pluieAnnoncee(seriesLac, jour, ctx) {
+  const { profil, maintenant } = ctx;
+  const fuseau = profil.fuseau;
+  const seuil = profil.note_qualite.references.pluie_seche_mm;
+  const sol = ctx.soleil && ctx.soleil.jours && ctx.soleil.jours[jour];
+  if (!sol || !estNombre(sol.lever) || !estNombre(sol.coucher)) return null;
+  const estJ = estNombre(maintenant) && jourLocal(maintenant, fuseau) === jour;
+  const series = seriesCouvrantes(seriesLac, jour, ctx);
+  const parHeure = new Map(); // t -> [{ modele, mm }]
+  for (const s of series) {
+    for (const x of s.heures) {
+      if (jourLocal(x.t, fuseau) !== jour || x.t < sol.lever || x.t > sol.coucher || !estNombre(x.pluie)) continue;
+      if (estJ && x.t + HEURE_MS <= maintenant) continue;
+      if (!parHeure.has(x.t)) parHeure.set(x.t, []);
+      parHeure.get(x.t).push({ modele: s.modele, mm: x.pluie });
+    }
+  }
+  const pluvieuses = [...parHeure.keys()].sort((a, b) => a - b)
+    .filter((t) => { const l = parHeure.get(t); return l.filter((x) => x.mm >= seuil).length * 2 >= l.length && l.some((x) => x.mm >= seuil); });
+  const blocs = [];
+  for (const t of pluvieuses) {
+    const b = blocs[blocs.length - 1];
+    if (b && t === b.fin) b.fin = t + HEURE_MS; else blocs.push({ debut: t, fin: t + HEURE_MS });
+  }
+  if (!blocs.length) return null;
+  const cr = ctx.creneau && estNombre(ctx.creneau.debut) && estNombre(ctx.creneau.fin) ? ctx.creneau : null;
+  const touche = (b) => !!cr && b.debut < cr.fin && b.fin > cr.debut;
+  const plusLong = (l) => l.slice().sort((a, b) => (b.fin - b.debut) - (a.fin - a.debut) || a.debut - b.debut)[0];
+  const bloc = plusLong(blocs.filter(touche)) || plusLong(blocs);
+  const dedans = [...parHeure.entries()].filter(([t]) => t >= bloc.debut && t < bloc.fin).flatMap(([, l]) => l);
+  const modeles = new Set(dedans.map((x) => x.modele));
+  const avec = new Set(dedans.filter((x) => x.mm >= seuil).map((x) => x.modele));
+  return { debut: bloc.debut, fin: bloc.fin, avec: avec.size, nb: modeles.size, pendantCreneau: cr ? touche(bloc) : null, creneau: cr ? { debut: cr.debut, fin: cr.fin } : null };
+}
+
+const etendue = (xs) => (xs.length ? { min: Math.min(...xs), max: Math.max(...xs) } : null);
+
+/** Écart angulaire (0 à 180) entre deux directions. */
+const ecartAngle = (a, b) => { const d = Math.abs(mod360(a) - mod360(b)); return d > 180 ? 360 - d : d; };
+
+/**
+ * Éléments structurés du commentaire d'analyse d'un lac et d'un jour. Aucun texte : voir texte.js `phraseAnalyse`.
+ * Entrées : séries du lac (run courant, decalage 0), jour « AAAA-MM-JJ », ctx = { profil, lac, soleil, maintenant }.
+ * Seuls les modèles qui couvrent toutes les heures de jour comptent ; la pression vient de ceux qui la fournissent
+ * (champ `pression` en hPa, absent ou null = non fourni : AROME HD) ; rien n'est estimé ni complété.
+ * Résultat : { disponible:false, raison:'aucun_modele'|'pas_de_pression' }
+ *   ou { disponible:true, jour, modeles:[ids couvrants], pression:{ mediane, min, max, nb, modeles, niveau },
+ *     tendance24:{ delta, min, max, nb, sens:'baisse'|'hausse'|'stable', marquee }|null,
+ *     tendance3h:{ delta, nb, sens, sensible }|null, pluie:{ nb, avec, max }|null,
+ *     perturbe:{ niveau:'probable'|'possible', avec, nb }|null, vent:{ mediane, min, max, nb, modeles }|null,
+ *     rotation:{ de, vers, ecart }|null, accord:'accord'|'desaccord'|null, causesDesaccord:[], remontee:{ delta }|null,
+ *     anticyclone:boolean, ventFaible:boolean, heurePression, tendanceCourteH, pluieHeures (voir pluieAnnoncee) }.
+ * ctx.creneau = { debut, fin } (facultatif) situe la pluie par rapport au créneau du jour.
+ * `niveau` : 'tres_basse' | 'basse' | 'moyenne' | 'haute' | 'forte'.
+ */
+export function analyseSituation(seriesLac, jour, ctx) {
+  const { profil, maintenant } = ctx;
+  const cm = profil.commentaire;
+  const fuseau = profil.fuseau;
+  const couvrants = seriesCouvrantes(seriesLac, jour, ctx);
+  if (!couvrants.length) return { disponible: false, raison: 'aucun_modele' };
+
+  const veille = ajouterJours(jour, -1);
+  const lendemain = ajouterJours(jour, 1);
+  const hp = cm.heure_pression_h;
+  // Un modèle exclu (AROME HD) n'est jamais lu pour la pression, même si une valeur apparaît dans ses données.
+  const parModele = couvrants.filter((s) => !cm.modeles_sans_pression.includes(s.modele)).map((s) => ({
+    s,
+    p0: valeurA(s, jour, hp, 'pression', fuseau),
+    pVeille: valeurA(s, veille, hp, 'pression', fuseau),
+    pLendemain: valeurA(s, lendemain, hp, 'pression', fuseau),
+    p9: valeurA(s, jour, hp - cm.tendance_courte_h, 'pression', fuseau),
+  }));
+  const avecP = parModele.filter((m) => m.p0 !== null);
+  if (!avecP.length) return { disponible: false, raison: 'pas_de_pression' };
+
+  const ps = avecP.map((m) => m.p0);
+  const med = mediane(ps);
+  const niveau = med < cm.pression_tres_basse_hpa ? 'tres_basse' : med < cm.pression_basse_hpa ? 'basse'
+    : med >= cm.pression_forte_hpa ? 'forte' : med >= cm.pression_haute_hpa ? 'haute' : 'moyenne';
+  const pression = { mediane: med, ...etendue(ps), nb: ps.length, modeles: avecP.map((m) => m.s.modele), niveau };
+
+  // Tendance sur 24 h : même heure (midi) la veille, modèle par modèle.
+  let tendance24 = null;
+  const d24 = avecP.filter((m) => m.pVeille !== null).map((m) => arrondir2(m.p0 - m.pVeille));
+  if (d24.length) {
+    const d = mediane(d24);
+    tendance24 = {
+      delta: d, ...etendue(d24), nb: d24.length,
+      sens: d <= -cm.tendance_24h_hpa ? 'baisse' : d >= cm.tendance_24h_hpa ? 'hausse' : 'stable',
+      marquee: Math.abs(d) >= cm.tendance_24h_marquee_hpa,
+    };
+  }
+
+  // Tendance sur 3 h (3 h avant l'heure de la pression) : seulement jusqu'à J+N, où les modèles ont un pas horaire.
+  let tendance3h = null;
+  if (estNombre(maintenant)) {
+    const k = ecartJours(jourLocal(maintenant, fuseau), jour);
+    const d3 = avecP.filter((m) => m.p9 !== null).map((m) => arrondir2(m.p0 - m.p9));
+    if (k >= 0 && k <= cm.tendance_3h_jusqu_a_jour && d3.length) {
+      const d = mediane(d3);
+      tendance3h = {
+        delta: d, nb: d3.length, sens: d < 0 ? 'baisse' : d > 0 ? 'hausse' : 'stable',
+        sensible: Math.abs(d) >= cm.tendance_3h_sensible_hpa,
+      };
+    }
+  }
+
+  // Pluie du jour : modèles couvrants dont toutes les heures de jour ont une valeur de pluie.
+  const pluies = couvrants.map((s) => ({ modele: s.modele, mm: pluieDuJour(s, jour, ctx) })).filter((x) => x.mm !== null);
+  const avecPluie = pluies.filter((x) => x.mm >= cm.perturbe_pluie_mm);
+  const pluie = pluies.length ? { nb: pluies.length, avec: avecPluie.length, max: Math.max(...pluies.map((x) => x.mm)) } : null;
+
+  let perturbe = null;
+  if (tendance24 && tendance24.sens === 'baisse' && pluie && pluie.nb >= cm.perturbe_modeles_min && pluie.avec >= 1) {
+    const niveauP = (pluie.avec / pluie.nb) * 100 > cm.perturbe_majorite_pct ? 'probable' : 'possible'; // majorité stricte
+    perturbe = { niveau: niveauP, avec: pluie.avec, nb: pluie.nb };
+  }
+
+  // Vent prévu, moyenné sur la plage de jour ; direction comparée à la veille (mêmes modèles).
+  const fen = couvrants.map((s) => ({
+    modele: s.modele,
+    j: ventEtDirection(s, jour, cm.plage_vent_debut_h, cm.plage_vent_fin_h, fuseau),
+    v: ventEtDirection(s, veille, cm.plage_vent_debut_h, cm.plage_vent_fin_h, fuseau),
+  }));
+  const ventsJ = fen.filter((x) => x.j);
+  const vent = ventsJ.length
+    ? { mediane: mediane(ventsJ.map((x) => x.j.vent)), ...etendue(ventsJ.map((x) => x.j.vent)), nb: ventsJ.length, modeles: ventsJ.map((x) => x.modele) }
+    : null;
+
+  let rotation = null;
+  const deux = fen.filter((x) => x.j && x.v && x.j.dir !== null && x.v.dir !== null);
+  if (deux.length) {
+    const moy = (cle) => {
+      let u = 0; let v = 0;
+      for (const x of deux) { u += x[cle].vent * Math.sin((x[cle].dir * Math.PI) / 180); v += x[cle].vent * Math.cos((x[cle].dir * Math.PI) / 180); }
+      return mod360((Math.atan2(u, v) * 180) / Math.PI);
+    };
+    const ventJ = mediane(deux.map((x) => x.j.vent));
+    const ventV = mediane(deux.map((x) => x.v.vent));
+    const de = moy('v');
+    const vers = moy('j');
+    const ecart = ecartAngle(de, vers);
+    if (ventJ >= cm.rotation_vent_min_nd && ventV >= cm.rotation_vent_min_nd && ecart >= cm.rotation_deg) {
+      rotation = { de, vers, ecart, nb: deux.length };
+    }
+  }
+
+  // Accord des modèles : au moins deux modèles pour en juger.
+  const causesDesaccord = [];
+  let accord = null;
+  if (ps.length >= 2 || (vent && vent.nb >= 2) || (pluie && pluie.nb >= 2)) {
+    if (ps.length >= 2 && pression.max - pression.min >= cm.desaccord_pression_hpa) causesDesaccord.push('pression');
+    if (vent && vent.nb >= 2 && vent.max - vent.min >= cm.desaccord_vent_nd) causesDesaccord.push('vent');
+    if (pluie && pluie.nb >= 2 && pluie.avec > 0 && pluie.avec < pluie.nb) causesDesaccord.push('pluie');
+    accord = causesDesaccord.length ? 'desaccord' : 'accord';
+  }
+
+  // Remontée le lendemain, après une baisse.
+  let remontee = null;
+  if (tendance24 && tendance24.sens === 'baisse') {
+    const dl = avecP.filter((m) => m.pLendemain !== null).map((m) => arrondir2(m.pLendemain - m.p0));
+    if (dl.length) {
+      const d = mediane(dl);
+      if (d >= cm.remontee_hpa) remontee = { delta: d, nb: dl.length };
+    }
+  }
+
+  const anticyclone = med >= cm.pression_forte_hpa && !!tendance24 && tendance24.sens === 'stable' && !!pluie && pluie.avec === 0;
+  const ventFaible = !!vent && vent.mediane < cm.vent_faible_nd && (niveau === 'haute' || niveau === 'forte');
+  return {
+    disponible: true, jour, heurePression: hp, tendanceCourteH: cm.tendance_courte_h, fuseau,
+    pluieHeures: pluieAnnoncee(seriesLac, jour, ctx),
+    modeles: couvrants.map((s) => s.modele), pression, tendance24, tendance3h, pluie, perturbe,
+    vent, rotation, accord, causesDesaccord, remontee, anticyclone, ventFaible,
+  };
+}
+
 // ---------------------------------------------------------------- réglages et validation
 
 /** Fusion profonde : objets fusionnés, tableaux et valeurs simples remplacés. Ne modifie rien. */
@@ -887,6 +1132,29 @@ export function validerConfig(profil, lacs) {
       || new Set(pr.modeles).size !== pr.modeles.length) {
     e.push('previsions.modeles invalide');
   } else if (!pr.modeles.includes(pr.modele_go)) e.push('previsions.modele_go absent de previsions.modeles');
+
+  const cm = profil.commentaire || {};
+  for (const k of ['pression_haute_hpa', 'pression_forte_hpa', 'pression_basse_hpa', 'pression_tres_basse_hpa',
+    'tendance_24h_hpa', 'tendance_24h_marquee_hpa', 'tendance_3h_sensible_hpa', 'vent_faible_nd', 'perturbe_pluie_mm',
+    'rotation_deg', 'rotation_vent_min_nd', 'desaccord_pression_hpa', 'desaccord_vent_nd', 'remontee_hpa']) {
+    if (!positif(cm[k])) e.push(`commentaire.${k} invalide`);
+  }
+  for (const k of ['heure_pression_h', 'plage_vent_debut_h', 'plage_vent_fin_h', 'perturbe_modeles_min', 'tendance_3h_jusqu_a_jour', 'tendance_courte_h']) {
+    if (!Number.isInteger(cm[k]) || cm[k] < 0) e.push(`commentaire.${k} invalide`);
+  }
+  if (Number.isInteger(cm.heure_pression_h) && (cm.heure_pression_h < 3 || cm.heure_pression_h > 23)) e.push('commentaire.heure_pression_h invalide (3 à 23)');
+  if (Number.isInteger(cm.plage_vent_debut_h) && Number.isInteger(cm.plage_vent_fin_h)
+      && (cm.plage_vent_fin_h <= cm.plage_vent_debut_h || cm.plage_vent_fin_h > 24)) e.push('commentaire.plage_vent invalide (début < fin <= 24)');
+  if (Number.isInteger(cm.tendance_courte_h) && cm.tendance_courte_h < 1) e.push('commentaire.tendance_courte_h invalide');
+  if (Number.isInteger(cm.tendance_courte_h) && Number.isInteger(cm.heure_pression_h) && cm.tendance_courte_h >= cm.heure_pression_h) e.push('commentaire.tendance_courte_h trop longue');
+  if (!Array.isArray(cm.modeles_sans_pression) || cm.modeles_sans_pression.some((m) => typeof m !== 'string')) e.push('commentaire.modeles_sans_pression invalide');
+  if (Number.isInteger(cm.perturbe_modeles_min) && cm.perturbe_modeles_min < 1) e.push('commentaire.perturbe_modeles_min invalide');
+  if (!estNombre(cm.perturbe_majorite_pct) || cm.perturbe_majorite_pct < 0 || cm.perturbe_majorite_pct >= 100) {
+    e.push('commentaire.perturbe_majorite_pct invalide (0 à 99)');
+  }
+  if (!(cm.pression_tres_basse_hpa < cm.pression_basse_hpa && cm.pression_basse_hpa <= cm.pression_haute_hpa
+      && cm.pression_haute_hpa <= cm.pression_forte_hpa)) e.push('commentaire : seuils de pression dans le désordre');
+  if (!(cm.tendance_24h_marquee_hpa > cm.tendance_24h_hpa)) e.push('commentaire : tendance marquée <= tendance');
 
   const nq = profil.note_qualite || {};
   const poids = nq.poids || {};

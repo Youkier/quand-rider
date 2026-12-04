@@ -4,8 +4,9 @@ import {
   jourLocal, heureLocale, dansSecteurs, aileConseillee, evaluerHeure, creneaux, noterCreneau,
   meilleurCreneau, analyserJour, distanceSignee, margeJour, penteModele, tendance, analyserModeles,
   statutJour, bilan, recommander, changements, ventSurPlage, convergence,
-  appliquerReglages, ajouterJours,
+  appliquerReglages, ajouterJours, analyseSituation, pluieAnnoncee, validerConfig,
 } from '../site/src/core.js';
+import { phraseAnalyse, detailAnalyse } from '../site/src/texte.js';
 import {
   profil, lacs, lac, H, FUSEAU, vmin, vmax, tol, frontiere, ventCentre, CAPE, CODE_ORAGE,
   ts, dirFavorable, soleil, heure, jourComplet, serie, plage, ctx,
@@ -988,4 +989,337 @@ test('un seuil modifié par réglage change le résultat (rien en dur)', () => {
   assert.equal(margeJour(sv(J1, 'arome_hd', 15), J1, cl({ profil: p })).marge, 1);
   const large = appliquerReglages(profil, { tendance: { seuil_nd_par_jour: 5 } });
   assert.equal(statutJour(exemple(10, 12, 14, 16, 1), J1, cl({ profil: large })).tendance.sens, 'stable');
+});
+
+// ------------------------------------------------------------ commentaire d'analyse (pression, tendance, passage perturbé)
+const CM = profil.commentaire;
+const CV = '2026-06-16';
+const CJ = '2026-06-17';
+const CL = '2026-06-18';
+const MAINT = ts('2026-06-15', 8); // J+2 : tendance sur 3 h permise
+const ctxA = (extra = {}) => ctx(L, [CV, CJ, CL], { maintenant: MAINT, ...extra });
+
+/**
+ * Série d'un modèle : pour chaque jour { p, p9, vent, dir, pluie } ; p = pression (hPa) à toutes les heures
+ * (undefined = champ absent), p9 = valeur de 9 h, pluie = cumul mis à 12 h.
+ */
+function mk(modele, jours) {
+  const heures = [];
+  for (const [jour, d] of [[CV, jours.V], [CJ, jours.J], [CL, jours.L]]) {
+    if (!d) continue;
+    for (const x of jourComplet(L, jour)) {
+      const hl = heureLocale(x.t, FUSEAU);
+      const o = { ...x };
+      if (d.vent !== undefined) o.vent = d.vent;
+      if (d.dir !== undefined) o.dir = d.dir;
+      if (d.p !== undefined) o.pression = d.p;
+      if (hl === 9 && d.p9 !== undefined) o.pression = d.p9;
+      if (hl === 12 && d.pluie !== undefined) o.pluie = d.pluie;
+      if (d.pluieNull) o.pluie = null;
+      heures.push(o);
+    }
+  }
+  return serie(L, modele, heures);
+}
+const un = (jours, modele = 'arpege') => analyseSituation([mk(modele, jours)], CJ, ctxA());
+const niv = (p) => un({ J: { p } }).pression.niveau;
+const MODELES = ['arpege', 'icon_eu', 'icon_global', 'ecmwf_ifs', 'gfs', 'gem'];
+const plusieurs = (ids, f) => analyseSituation(ids.map((id, i) => mk(id, f(id, i))), CJ, ctxA());
+
+test('commentaire : niveau de pression aux bornes (1005, 1013, 1015, 1025 hPa)', () => {
+  assert.equal(CM.pression_haute_hpa, 1015);
+  assert.equal(niv(1015), 'haute');
+  assert.equal(niv(1014.9), 'moyenne');
+  assert.equal(niv(1013), 'moyenne');
+  assert.equal(niv(1012.9), 'basse');
+  assert.equal(niv(1025), 'forte');
+  assert.equal(niv(1024.9), 'haute');
+  assert.equal(niv(1005), 'basse');
+  assert.equal(niv(1004.9), 'tres_basse');
+});
+
+test('commentaire : tendance sur 24 h aux bornes (±2 et ±5 hPa)', () => {
+  const t = (veille, jour) => un({ V: { p: veille }, J: { p: jour } }).tendance24;
+  assert.equal(t(1020, 1018).sens, 'baisse');
+  assert.equal(t(1020, 1018.1).sens, 'stable');
+  assert.equal(t(1020, 1022).sens, 'hausse');
+  assert.equal(t(1020, 1021.9).sens, 'stable');
+  assert.equal(t(1020, 1015).marquee, true);
+  assert.equal(t(1020, 1015.1).marquee, false);
+  assert.equal(t(1020, 1025).marquee, true);
+  assert.equal(t(1020, 1018).delta, -2);
+});
+
+test('commentaire : tendance sur 3 h (1,6 hPa, jusqu\'à J+3 seulement)', () => {
+  const t = (p9, p12, maintenant = MAINT) => analyseSituation([mk('arpege', { J: { p: p12, p9 } })], CJ, ctxA({ maintenant })).tendance3h;
+  assert.equal(t(1015, 1016.6).sensible, true);
+  assert.equal(t(1015, 1016.5).sensible, false);
+  assert.equal(t(1016.6, 1015).sens, 'baisse');
+  assert.equal(t(1016.6, 1015).sensible, true);
+  assert.equal(t(1015, 1016.6, ts('2026-06-14', 8)).sensible, true); // J+3
+  assert.equal(t(1015, 1016.6, ts('2026-06-13', 8)), null);          // J+4 : pas de tendance sur 3 h
+});
+
+test('commentaire : passage perturbé (baisse, pluie >= 1 mm, >= 2 modèles, part de modèles)', () => {
+  const f = (pluies, veille = 1025, jour = 1020) => plusieurs(['arpege', 'icon_eu', 'ecmwf_ifs', 'gfs'].slice(0, pluies.length),
+    (id, i) => ({ V: { p: veille }, J: { p: jour, pluie: pluies[i] } }));
+  assert.equal(f([2, 2, 0]).perturbe.niveau, 'probable');
+  assert.equal(f([2, 0, 0]).perturbe.niveau, 'possible');
+  assert.equal(f([1, 0]).perturbe.niveau, 'possible'); // 50 % : pas une majorité stricte
+  assert.equal(f([1, 1, 0, 0]).perturbe.niveau, 'possible');
+  assert.equal(f([1, 1, 1, 0]).perturbe.niveau, 'probable');
+  assert.equal(f([0.9, 0.9, 0.9]).perturbe, null);
+  assert.equal(f([1, 1, 1]).perturbe.niveau, 'probable'); // 1 mm : à la borne
+  assert.equal(f([3]).perturbe, null);                     // un seul modèle couvrant
+  assert.equal(f([2, 2, 2], 1020, 1019).perturbe, null);   // pas de baisse (-1)
+  assert.equal(f([2, 2, 2], 1020, 1018).perturbe.niveau, 'probable'); // -2 : à la borne
+  assert.equal(f([2, 2, 2], 1020, 1018).perturbe.avec, 3);
+});
+
+test('commentaire : un modèle sans pluie renseignée ne compte pas dans la pluie', () => {
+  const a = analyseSituation([
+    mk('arpege', { V: { p: 1025 }, J: { p: 1020, pluie: 2, pluieNull: false } }),
+    mk('icon_eu', { V: { p: 1025 }, J: { p: 1020, pluieNull: true } }),
+  ], CJ, ctxA());
+  assert.equal(a.pluie.nb, 1);
+  assert.equal(a.perturbe, null); // moins de 2 modèles avec pluie
+});
+
+test('commentaire : rotation du vent (90°, vent >= 5 nd les deux jours)', () => {
+  const r = (dirV, dirJ, ventV = 10, ventJ = 10) => un({ V: { p: 1020, vent: ventV, dir: dirV }, J: { p: 1020, vent: ventJ, dir: dirJ } }).rotation;
+  assert.equal(Math.round(r(315, 225).ecart), 90);
+  assert.equal(r(315, 226), null);          // 89°
+  assert.equal(r(350, 80).ecart > 89, true); // modulo 360
+  assert.equal(r(315, 225, 4.9, 10), null);
+  assert.equal(r(315, 225, 10, 4.9), null);
+  assert.ok(r(315, 225, 5, 5));
+  assert.equal(r(315, 225).nb, 1);
+  assert.match(phraseAnalyse(un({ V: { p: 1020, vent: 10, dir: 315 }, J: { p: 1020, vent: 10, dir: 225 } })), /vent qui tourne du nord-ouest vers le sud-ouest/i);
+});
+
+test('commentaire : accord des modèles (5 hPa, 4 nd, pluie dans certains modèles seulement)', () => {
+  const ecart = (dp, dv, pluies = [0, 0]) => plusieurs(['arpege', 'ecmwf_ifs'],
+    (id, i) => ({ V: { p: 1020, vent: 8 }, J: { p: 1020 + (i ? dp : 0), vent: 8 + (i ? dv : 0), pluie: pluies[i] } }));
+  assert.equal(ecart(5, 0).accord, 'desaccord');
+  assert.deepEqual(ecart(5, 0).causesDesaccord, ['pression']);
+  assert.equal(ecart(4.9, 0).accord, 'accord');
+  assert.deepEqual(ecart(0, 4).causesDesaccord, ['vent']);
+  assert.equal(ecart(0, 3.9).accord, 'accord');
+  assert.deepEqual(ecart(0, 0, [2, 0]).causesDesaccord, ['pluie']);
+  assert.equal(ecart(0, 0, [2, 2]).accord, 'accord');
+  assert.equal(un({ J: { p: 1020, vent: 8 } }).accord, null); // un seul modèle : pas de jugement
+});
+
+test('commentaire : remontée de pression seulement après une baisse et si le lendemain est >= +2 hPa', () => {
+  const r = (lend, veille = 1025) => un({ V: { p: veille }, J: { p: 1020 }, L: { p: lend } }).remontee;
+  assert.equal(r(1022).delta, 2);
+  assert.equal(r(1021.9), null);
+  assert.equal(r(1030, 1020), null); // pas de baisse la veille
+});
+
+test('commentaire : « anticyclone en place » = >= 1025 hPa, stable, sans pluie annoncée', () => {
+  const an = (p, veille, pluie = 0) => un({ V: { p: veille }, J: { p, pluie } }).anticyclone;
+  assert.equal(an(1025, 1025), true);
+  assert.equal(an(1024.9, 1025), false);
+  assert.equal(an(1026, 1024), false);   // +2 : plus stable
+  assert.equal(an(1026, 1024.1), true);
+  assert.equal(an(1030, 1030, 1), false); // pluie annoncée
+  assert.equal(un({ J: { p: 1030, pluie: 0 } }).anticyclone, false); // pas de veille : tendance inconnue
+  assert.equal(un({ V: { p: 1030 }, J: { p: 1030, pluieNull: true } }).anticyclone, false); // pluie inconnue
+});
+
+test('commentaire : vent faible = vent prévu < 5 nd, sous haute pression seulement', () => {
+  assert.equal(un({ J: { p: 1020, vent: 4.9 } }).ventFaible, true);
+  assert.equal(un({ J: { p: 1020, vent: 5 } }).ventFaible, false);
+  assert.equal(un({ J: { p: 1012, vent: 2 } }).ventFaible, false);
+  assert.equal(un({ J: { p: 1020, vent: 3 } }).vent.mediane, 3);
+});
+
+test('commentaire : données manquantes, jamais d\'estimation', () => {
+  assert.deepEqual(analyseSituation([], CJ, ctxA()), { disponible: false, raison: 'aucun_modele' });
+  assert.equal(phraseAnalyse(analyseSituation([], CJ, ctxA())), null);
+  // AROME seul : couvre le jour mais ne fournit pas de pression
+  const arome = analyseSituation([mk('arome_hd', { J: {} })], CJ, ctxA());
+  assert.equal(arome.raison, 'pas_de_pression');
+  assert.match(phraseAnalyse(arome), /^Analyse indisponible : /);
+  // AROME ignoré quand un autre modèle fournit la pression
+  const deux = analyseSituation([mk('arome_hd', { J: {} }), mk('arpege', { J: { p: 1020 } })], CJ, ctxA());
+  assert.deepEqual(deux.pression.modeles, ['arpege']);
+  assert.equal(deux.pression.nb, 1);
+  assert.deepEqual(deux.modeles, ['arome_hd', 'arpege']);
+  // modèle qui ne couvre pas toutes les heures de jour : ignoré
+  const court = mk('arpege', { J: { p: 1020 } });
+  court.heures = court.heures.filter((x) => heureLocale(x.t, FUSEAU) !== 15);
+  assert.equal(analyseSituation([court], CJ, ctxA()).raison, 'aucun_modele');
+  // pression nulle à midi : modèle écarté ; séries d'anciens runs ignorées
+  const nul = mk('arpege', { J: { p: 1020 } });
+  nul.heures.find((x) => heureLocale(x.t, FUSEAU) === 12 && x.t === ts(CJ, 12)).pression = null;
+  assert.equal(analyseSituation([nul], CJ, ctxA()).raison, 'pas_de_pression');
+  assert.equal(analyseSituation([{ ...mk('arpege', { J: { p: 1020 } }), decalage: 2 }], CJ, ctxA()).raison, 'aucun_modele');
+  // pas de veille : tendance sur 24 h absente, et la phrase n'en parle pas
+  const sansVeille = un({ J: { p: 1020 } });
+  assert.equal(sansVeille.tendance24, null);
+  assert.doesNotMatch(phraseAnalyse(sansVeille), /24 h/);
+  // maintenant inconnu : pas de tendance sur 3 h
+  assert.equal(analyseSituation([mk('arpege', { J: { p: 1020, p9: 1018 } })], CJ, ctxA({ maintenant: null })).tendance3h, null);
+});
+
+test('commentaire : seuils contrôlés par validerConfig', () => {
+  assert.deepEqual(validerConfig(profil, lacs), []);
+  const sans = structuredClone(profil);
+  delete sans.commentaire;
+  assert.ok(validerConfig(sans, lacs).some((x) => x.includes('commentaire')));
+  const desordre = structuredClone(profil);
+  desordre.commentaire.pression_basse_hpa = 1020;
+  assert.ok(validerConfig(desordre, lacs).some((x) => x.includes('désordre')));
+  const part = structuredClone(profil);
+  part.commentaire.perturbe_majorite_pct = 150;
+  assert.ok(validerConfig(part, lacs).some((x) => x.includes('perturbe_majorite_pct')));
+  const sansExclus = structuredClone(profil);
+  delete sansExclus.commentaire.modeles_sans_pression;
+  assert.ok(validerConfig(sansExclus, lacs).some((x) => x.includes('modeles_sans_pression')));
+});
+
+test('commentaire : formulations interdites jamais produites', () => {
+  const interdit = /front|temp[êe]te|coup de vent|vent fort|rafales? à prévoir|orage|garanti|occlusion|aucune pluie|baromètre/i;
+  const textes = [];
+  for (const p of [1000, 1004, 1008, 1014, 1020, 1030]) {
+    for (const veille of [undefined, p - 8, p - 3, p, p + 5]) {
+      for (const pluie of [0, 3]) {
+        for (const [vent, dirV, dirJ] of [[2, 315, 225], [12, 315, 225], [12, 10, 12]]) {
+          const a = plusieurs(['arpege', 'icon_eu', 'ecmwf_ifs', 'gfs'], (id, i) => ({
+            V: { p: veille, vent, dir: dirV }, J: { p: p + i * 2, p9: p + i * 2 - 2, vent: vent + i, dir: dirJ, pluie: i % 2 ? pluie : 0 }, L: { p: p + 4 },
+          }));
+          textes.push(phraseAnalyse(a));
+        }
+      }
+    }
+  }
+  assert.ok(textes.length > 100);
+  for (const t of textes) {
+    assert.match(t, /^Analyse automatique : /);
+    assert.doesNotMatch(t, interdit, t);
+    assert.ok((t.match(/\. |\.$/g) || []).length <= 3, t);
+  }
+});
+
+test('commentaire : AROME est exclu de la pression même s\'il en fournit', () => {
+  assert.deepEqual(profil.commentaire.modeles_sans_pression, ['arome_hd']);
+  const a = analyseSituation([mk('arome_hd', { J: { p: 1005 } }), mk('arpege', { J: { p: 1020 } })], CJ, ctxA());
+  assert.deepEqual(a.pression.modeles, ['arpege']);
+  assert.equal(a.pression.mediane, 1020);
+  assert.equal(analyseSituation([mk('arome_hd', { J: { p: 1005 } })], CJ, ctxA()).raison, 'pas_de_pression');
+});
+
+test('commentaire : heure de la pression et durée de la tendance courte viennent de la config', () => {
+  const a = un({ J: { p: 1020 } });
+  assert.equal(a.heurePression, CM.heure_pression_h);
+  assert.equal(a.tendanceCourteH, CM.tendance_courte_h);
+  const autre = structuredClone(profil);
+  autre.commentaire.heure_pression_h = 15;
+  autre.commentaire.tendance_courte_h = 2;
+  const heures = mk('arpege', { J: { p: 1020 } }).heures.map((x) => {
+    const hl = heureLocale(x.t, FUSEAU);
+    return { ...x, pression: hl === 15 ? 1010 : hl === 13 ? 1008 : 1020 };
+  });
+  const b = analyseSituation([serie(L, 'arpege', heures)], CJ, ctx(L, [CV, CJ, CL], { profil: autre, maintenant: MAINT }));
+  assert.equal(b.pression.mediane, 1010);
+  assert.equal(b.tendance3h.delta, 2);
+  assert.match(detailAnalyse(b).join(' '), /Pression à 15 h/);
+  assert.match(detailAnalyse(b).join(' '), /Sur 2 h/);
+});
+
+// Heures de pluie : `pluies` = { heure locale: mm } pour chaque modèle.
+const avecPluieHeures = (ids, pluies, creneau = null, extra = {}) => analyseSituation(ids.map((id, i) => {
+  const s = mk(id, { V: { p: 1025 }, J: { p: 1020 }, ...extra });
+  for (const x of s.heures) {
+    const hl = heureLocale(x.t, FUSEAU);
+    if (jourLocal(x.t, FUSEAU) === CJ && pluies(i)[hl] !== undefined) x.pluie = pluies(i)[hl];
+  }
+  return s;
+}), CJ, ctxA({ creneau }));
+const CRENEAU = { debut: ts(CJ, 10), fin: ts(CJ, 18) };
+const blocPluie = (de, a, mm = 1) => Object.fromEntries(Array.from({ length: a - de }, (_, i) => [de + i, mm]));
+
+test('commentaire : heures de pluie (au moins la moitié des modèles), pendant ou hors créneau', () => {
+  const ids = ['arpege', 'icon_eu', 'ecmwf_ifs', 'gfs'];
+  const dedans = avecPluieHeures(ids, () => blocPluie(14, 18), CRENEAU);
+  assert.equal(dedans.pluieHeures.debut, ts(CJ, 14));
+  assert.equal(dedans.pluieHeures.fin, ts(CJ, 18));
+  assert.equal(dedans.pluieHeures.pendantCreneau, true);
+  assert.equal(dedans.perturbe.niveau, 'probable');
+  const t = phraseAnalyse(dedans);
+  assert.match(t, /^Analyse automatique : Le temps se dégrade : un passage perturbé est probable, avec pluie annoncée par 4 modèles sur 4, de 14 h à 18 h, pendant ton créneau \(10 h–18 h\)\./);
+  assert.doesNotMatch(t, /hPa/);
+  // hors créneau
+  const hors = avecPluieHeures(ids, () => blocPluie(19, 21), CRENEAU);
+  assert.equal(hors.pluieHeures.pendantCreneau, false);
+  assert.match(phraseAnalyse(hors), /de 19 h à 21 h, en dehors de ton créneau \(10 h–18 h\)/);
+  // pile la moitié des modèles : l'heure compte ; moins de la moitié : non
+  assert.ok(avecPluieHeures(ids, (i) => (i < 2 ? blocPluie(14, 16) : {})).pluieHeures);
+  assert.equal(avecPluieHeures(ids, (i) => (i < 1 ? blocPluie(14, 16) : {})).pluieHeures, null);
+  // seuil horaire : pluie_seche_mm (borne incluse)
+  const seuil = profil.note_qualite.references.pluie_seche_mm;
+  assert.ok(avecPluieHeures(ids, () => blocPluie(14, 16, seuil)).pluieHeures);
+  assert.equal(avecPluieHeures(ids, () => blocPluie(14, 16, seuil - 0.01)).pluieHeures, null);
+  // sans créneau : pas de mention du créneau
+  const sans = avecPluieHeures(ids, () => blocPluie(14, 16));
+  assert.equal(sans.pluieHeures.pendantCreneau, null);
+  assert.doesNotMatch(phraseAnalyse(sans), /créneau/);
+  // pluieAnnoncee seule (résumé), sans pression
+  const seule = pluieAnnoncee([mk('arome_hd', { J: {} })].map((s) => { for (const x of s.heures) if (heureLocale(x.t, FUSEAU) === 15) x.pluie = 2; return s; }), CJ, ctxA({ creneau: CRENEAU }));
+  assert.equal(seule.pendantCreneau, true);
+  assert.equal(seule.debut, ts(CJ, 15));
+});
+
+test('commentaire : phrase simple, désaccord toujours chiffré, pas de pression ni de liste de modèles', () => {
+  const sec = (ps, vent) => plusieurs(['arpege', 'icon_eu', 'ecmwf_ifs'], (id, i) => ({ V: { p: ps[i], vent: 8 }, J: { p: ps[i], vent: vent[i], pluie: 0 } }));
+  const calme = phraseAnalyse(sec([1030, 1030, 1030], [2, 2, 2]));
+  assert.match(calme, /^Analyse automatique : Temps calme et stable \(anticyclone\), pas de pluie annoncée\./);
+  assert.match(calme, /Les modèles sont d'accord\.$/);
+  assert.doesNotMatch(calme, /hPa|ARPEGE|ECMWF|midi|évolution incertaine/);
+  const vent = phraseAnalyse(sec([1022, 1022, 1022], [9, 12, 16]));
+  assert.match(vent, /Temps stable, pas de pluie annoncée\./);
+  assert.match(vent, /Les modèles ne sont pas d'accord sur le vent : de 9 à 16 nd selon le modèle\./);
+  assert.doesNotMatch(vent, /évolution incertaine/);
+  const pression = phraseAnalyse(sec([1015, 1022, 1030], [9, 9, 9]));
+  assert.match(pression, /Les modèles ne sont pas d'accord sur la pression\./);
+  const deux = phraseAnalyse(sec([1015, 1022, 1030], [9, 12, 16]));
+  assert.match(deux, /sur le vent \(de 9 à 16 nd selon le modèle\) ni sur la pression\./);
+  assert.doesNotMatch(phraseAnalyse(sec([1030, 1030, 1030], [2, 2, 2])), /forte haute/);
+});
+
+test('commentaire : détail de l\'analyse (pression, tendances, modèles, sources) et « haute pression marquée »', () => {
+  const a = plusieurs(['arpege', 'ecmwf_ifs'], (id, i) => ({ V: { p: 1033 }, J: { p: 1035 + i, p9: 1033, vent: 3 } }));
+  const d = detailAnalyse(a);
+  assert.match(d[0], /^Pression à 12 h : haute pression marquée, 1036 hPa \(2 modèles entre 1035 et 1036 hPa\)\./);
+  assert.ok(d.some((l) => /^Sur 24 h : pression en hausse/.test(l)));
+  assert.ok(d.some((l) => /^Sur 3 h : hausse sensible/.test(l)));
+  assert.ok(d.some((l) => /ARPEGE, ECMWF/.test(l)));
+  assert.match(d[d.length - 1], /Règles basées sur Météo-France et le Met Office, seuils réglables/);
+  assert.deepEqual(detailAnalyse(analyseSituation([], CJ, ctxA())), []);
+});
+
+test('commentaire : formulations interdites jamais produites dans la phrase ni dans le détail', () => {
+  const interdit = /front|temp[êe]te|coup de vent|vent fort|rafales? à prévoir|orage|garanti|occlusion|aucune pluie|baromètre|forte haute/i;
+  let n = 0;
+  for (const p of [1000, 1004, 1008, 1014, 1020, 1030]) {
+    for (const veille of [undefined, p - 8, p - 3, p, p + 5]) {
+      for (const pluie of [0, 3]) {
+        for (const [vent, dirV, dirJ] of [[2, 315, 225], [12, 315, 225], [12, 10, 12]]) {
+          const a = analyseSituation(['arpege', 'icon_eu', 'ecmwf_ifs', 'gfs'].map((id, i) => mk(id, {
+            V: { p: veille, vent, dir: dirV }, J: { p: p + i * 2, p9: p + i * 2 - 2, vent: vent + i, dir: dirJ, pluie: i % 2 ? pluie : 0 }, L: { p: p + 4 },
+          })), CJ, ctxA({ creneau: CRENEAU }));
+          const t = phraseAnalyse(a);
+          assert.match(t, /^Analyse automatique : /);
+          assert.doesNotMatch(t, interdit, t);
+          assert.doesNotMatch(detailAnalyse(a).join(' '), interdit);
+          assert.doesNotMatch(t, /hPa|ARPEGE|ICON|ECMWF|GFS/, t);
+          assert.ok((t.match(/[.!?](?= |$)/g) || []).length <= 5, t);
+          n++;
+        }
+      }
+    }
+  }
+  assert.ok(n > 100);
 });

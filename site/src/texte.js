@@ -273,3 +273,120 @@ export function formatDirection(deg) {
   if (typeof deg !== 'number' || !Number.isFinite(deg)) return 'indisponible';
   return POINTS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
 }
+
+// ---------------------------------------------------------------- commentaire d'analyse
+
+const SECTEURS_VENT = [
+  ['du nord', 'le nord'], ['du nord-est', 'le nord-est'], ["de l'est", "l'est"], ['du sud-est', 'le sud-est'],
+  ['du sud', 'le sud'], ['du sud-ouest', 'le sud-ouest'], ["de l'ouest", "l'ouest"], ['du nord-ouest', 'le nord-ouest'],
+];
+const secteurVent = (deg) => SECTEURS_VENT[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+const signe = (x, d = 1) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${formatNombre(Math.abs(x), d)}`;
+const NIVEAUX_PRESSION = {
+  tres_basse: 'très basse pression', basse: 'basse pression', moyenne: 'pression moyenne',
+  haute: 'haute pression', forte: 'haute pression marquée',
+};
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+
+function nomsModeles(ids) { return ids.map(formatModeleCourt).join(', '); }
+
+/** « de 14 h à 18 h » (heure locale, bornes en ms). */
+function deA(debut, fin, fuseau) { return `de ${formatHeure(debut, fuseau)} à ${formatHeure(fin, fuseau)}`; }
+
+/** Partie « pluie » de la première phrase : qui l'annonce, quand, et par rapport au créneau ; null si aucune pluie. */
+function textePluie(a) {
+  const ph = a.pluieHeures;
+  if (ph) {
+    let t = `pluie annoncée par ${ph.avec} modèle${ph.avec > 1 ? 's' : ''} sur ${ph.nb}, ${deA(ph.debut, ph.fin, a.fuseau)}`;
+    if (ph.creneau) {
+      const cr = formatPlage(ph.creneau.debut, ph.creneau.fin, a.fuseau);
+      t += ph.pendantCreneau ? `, pendant ton créneau (${cr})` : `, en dehors de ton créneau (${cr})`;
+    }
+    return t;
+  }
+  if (a.pluie && a.pluie.avec > 0) return `pluie annoncée par ${a.pluie.avec} modèle${a.pluie.avec > 1 ? 's' : ''} sur ${a.pluie.nb}`;
+  return null;
+}
+
+/**
+ * Commentaire d'analyse en langage simple (1 à 3 phrases), à partir des éléments de core.analyseSituation.
+ * Toujours « Analyse automatique : ... » ; null si aucun modèle ne couvre le jour ; « Analyse indisponible : ... » si
+ * aucune pression n'est fournie. Les chiffres de pression et les modèles sont dans detailAnalyse. Formulations prudentes :
+ * jamais de front, de tempête, de coup de vent ni d'orage tirés de la pression ; le vent cité est le vent prévu
+ * (docs/sources-commentaire.md, section 4).
+ */
+export function phraseAnalyse(a) {
+  if (!a || typeof a !== 'object') return null;
+  if (!a.disponible) {
+    return a.raison === 'pas_de_pression'
+      ? 'Analyse indisponible : aucun des modèles qui couvrent ce jour ne fournit la pression.' : null;
+  }
+  const pluie = textePluie(a);
+  const phrases = [];
+  const calme = a.ventFaible ? 'calme et stable' : 'stable';
+  if (a.perturbe) {
+    phrases.push(`Le temps se dégrade : un passage perturbé est ${a.perturbe.niveau}, avec ${pluie || `pluie annoncée par ${a.perturbe.avec} modèle${a.perturbe.avec > 1 ? 's' : ''} sur ${a.perturbe.nb}`}.`);
+  } else if (pluie) {
+    phrases.push(`${pluie.replace(/^./, (c) => c.toUpperCase())}.`);
+  } else if (a.pluie && a.pluie.avec === 0) {
+    const sec = a.pression.niveau !== 'basse' && a.pression.niveau !== 'tres_basse';
+    const baisse = a.tendance24 && a.tendance24.sens === 'baisse';
+    if (baisse) phrases.push('Pression en baisse, mais pas de pluie annoncée.');
+    else if (sec) phrases.push(`Temps ${calme}${a.anticyclone ? ' (anticyclone)' : ''}, pas de pluie annoncée.`);
+    else phrases.push('Pas de pluie annoncée.');
+  } else {
+    phrases.push('Pluie : donnée indisponible pour les modèles qui couvrent ce jour.');
+  }
+
+  const B = [];
+  if (a.rotation) B.push(`vent qui tourne ${secteurVent(a.rotation.de)[0]} vers ${secteurVent(a.rotation.vers)[1]} par rapport à la veille`);
+  if (a.remontee) B.push('après la baisse, remontée de pression le lendemain');
+  if (a.ventFaible && a.vent) {
+    B.push(a.vent.nb >= 2
+      ? `vent faible prévu (${formatIntervalle(a.vent.min, a.vent.max, 'nd')})`
+      : `vent faible prévu (${formatValeur(a.vent.mediane, 'nd')}, ${nomsModeles(a.vent.modeles)})`);
+  }
+  if (B.length) phrases.push(`${B.join(' ; ').replace(/^./, (c) => c.toUpperCase())}.`);
+
+  if (a.accord === 'desaccord') {
+    // La pluie est déjà dite dans la première phrase ; le désaccord dit toujours sur quoi il porte.
+    const sujets = [];
+    if (a.causesDesaccord.includes('vent') && a.vent) sujets.push({ nom: 'le vent', chiffre: `de ${formatNombre(a.vent.min)} à ${formatNombre(a.vent.max)} nd selon le modèle` });
+    if (a.causesDesaccord.includes('pression')) sujets.push({ nom: 'la pression', chiffre: null });
+    if (a.causesDesaccord.includes('pluie') && !pluie) sujets.push({ nom: 'la pluie', chiffre: null });
+    if (sujets.length === 1 && sujets[0].chiffre) phrases.push(`Les modèles ne sont pas d'accord sur ${sujets[0].nom} : ${sujets[0].chiffre}.`);
+    else if (sujets.length) {
+      phrases.push(`Les modèles ne sont pas d'accord sur ${sujets.map((x) => (x.chiffre ? `${x.nom} (${x.chiffre})` : x.nom)).join(' ni sur ')}.`);
+    }
+  } else if (a.accord === 'accord') phrases.push('Les modèles sont d\'accord.');
+  return `Analyse automatique : ${phrases.join(' ')}`;
+}
+
+/**
+ * Détail chiffré de l'analyse (liste de phrases) : niveau de pression à l'heure retenue, tendances en hPa, modèles utilisés,
+ * origine des règles. Vide si l'analyse est indisponible.
+ */
+export function detailAnalyse(a) {
+  if (!a || !a.disponible) return [];
+  const p = a.pression;
+  const lignes = [];
+  const qui = p.nb >= 2
+    ? `${p.nb} modèles entre ${formatNombre(p.min, 1)} et ${formatNombre(p.max, 1)} hPa`
+    : `selon ${nomsModeles(p.modeles)}`;
+  lignes.push(`Pression à ${a.heurePression} h : ${NIVEAUX_PRESSION[p.niveau] || 'pression'}, ${formatNombre(p.mediane)} hPa (${qui}).`);
+  const t = a.tendance24;
+  if (t) {
+    const valeur = t.nb >= 2 && signe(t.min) !== signe(t.max) ? `${signe(t.min)} à ${signe(t.max)}` : signe(t.delta);
+    lignes.push(t.sens === 'stable' ? `Sur 24 h : pression stable (${valeur} hPa).`
+      : `Sur 24 h : pression en ${t.sens === 'baisse' ? 'baisse' : 'hausse'}${t.marquee ? ' marquée' : ''} (${valeur} hPa).`);
+  }
+  if (a.tendance3h) {
+    const c = a.tendance3h;
+    lignes.push(c.sensible ? `Sur ${a.tendanceCourteH} h : ${c.sens === 'baisse' ? 'baisse' : 'hausse'} sensible (${signe(c.delta)} hPa).`
+      : `Sur ${a.tendanceCourteH} h : pression stable (${signe(c.delta)} hPa).`);
+  }
+  lignes.push(`Modèles utilisés pour la pression : ${nomsModeles(p.modeles)}.`);
+  lignes.push('Règles basées sur Météo-France et le Met Office, seuils réglables. '
+    + "C'est un commentaire, pas une raison de naviguer ou de renoncer : vérifiez une balise en temps réel et les règles du plan d'eau.");
+  return lignes;
+}
