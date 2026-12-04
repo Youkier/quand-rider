@@ -6,7 +6,7 @@
 //               soit parlante.
 // Aucune donnée sensible : réponses publiques d'Open-Meteo et d'OpenWindMap.
 
-import { normaliser, normaliserBalise } from './openmeteo.js';
+import { normaliser, normaliserBalise, lireCoordonnees } from './openmeteo.js';
 import { jourLocal } from './core.js';
 
 // « Maintenant » figé : 3 déc. 2026, 9 h (Paris), premier jour des réponses enregistrées.
@@ -48,6 +48,9 @@ const SCENARIO = {
   ],
   naussac: [
     null, null, SC([14, 14, 14, 14], { orage: [15, 16] }), null, null, null, null, null, null, null, null,
+  ],
+  'perso-exemple': [
+    null, SC([15, 15, 14, 14]), SC([14, 14, 14, 14]), null, SC([13, 13.5, 14, 14]), null, null, null, null, null, null,
   ],
   pareloup: [
     null, null, null, null, null, null, null, null, null, null, null,
@@ -167,3 +170,41 @@ export async function chargerExemple(mode, lacsTous, profil) {
   const balises = [normaliserBalise(bal.reponse, 'vichy')].filter(Boolean).map((b) => ({ ...b, t: MAINTENANT_EXEMPLE - 10 * 60000 }));
   return { series, soleil, balises, lacs, meta };
 }
+
+// ---------------------------------------------------------------- spots personnels (mode exemple)
+
+/** Spot personnel FICTIF coché au départ en mode 2 (id valide pour les liens profonds : `?lac=perso-exemple&jour=…`). */
+export const SPOT_EXEMPLE = {
+  id: 'perso-exemple', nom: 'Lac des Essais (fictif)', lat: 45.5, lon: 3.05, secteurs: [9, 10, 11], balise: null, actif: true,
+};
+
+/**
+ * Doublures FICTIVES de la recherche de lieux et des balises (aucune requête réelle). Mêmes signatures que
+ * openmeteo.js : chercherLieu, lireCoordonnees (la vraie, pure), balisesProches.
+ */
+export const apiExemple = {
+  fictif: true,
+  lireCoordonnees,
+  async chercherLieu(texte) {
+    await new Promise((ok) => setTimeout(ok, 300));
+    if (String(texte).trim().length < 2) return [];
+    return [
+      { nom: 'Commune des Essais (fictif)', detail: 'Puy-de-Dôme, France', lat: 45.52, lon: 3.1, type: 'village', source: 'exemple' },
+      { nom: 'Lac des Essais (fictif)', detail: 'Commune des Essais, Puy-de-Dôme, France', lat: 45.5, lon: 3.05, type: 'lake', source: 'exemple' },
+      { nom: 'Étang du Test (fictif)', detail: 'Cantal, France', lat: 45.1, lon: 2.7, type: 'reservoir', source: 'exemple' },
+    ];
+  },
+  async balisesProches() {
+    await new Promise((ok) => setTimeout(ok, 300));
+    return [
+      { id: 90001, nom: 'Balise fictive du Puy', description: 'Exemple : site de vol, crête', distanceKm: 3.4, active: true, derniereMesure: MAINTENANT_EXEMPLE - 12 * 60000 },
+      { id: 90002, nom: 'Balise fictive du Col', description: 'Exemple : col exposé', distanceKm: 8.9, active: false, derniereMesure: MAINTENANT_EXEMPLE - 6 * 86400000 },
+    ];
+  },
+};
+
+/** Groupes FICTIFS du mode exemple (aucun groupe par défaut dans l'application). */
+export const GROUPES_EXEMPLE = [
+  { id: 'groupe-chateaugay', nom: 'Autour de Châteaugay', spots: ['aydat', 'vichy', 'perso-exemple'] },
+  { id: 'groupe-vacances', nom: 'En vacances', spots: ['naussac', 'pareloup'] },
+];

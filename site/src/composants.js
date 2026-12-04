@@ -195,9 +195,9 @@ export function roseDesVents({ secteurs, tolerance = 0, dir = null, taille = 96,
   if (!aDir) phrase = 'Direction prévue indisponible.';
   else {
     const dedans = dansSecteurs(dir, secteurs, tolerance);
-    phrase = `Vent prévu ${formatDirection(dir)}, ${dedans ? 'dans un secteur favorable' : 'hors des secteurs favorables'}.`;
+    phrase = `Vent prévu ${formatDirection(dir)}, ${dedans ? 'dans une direction favorable' : 'hors des directions favorables'}.`;
   }
-  const desc = `${phrase} Secteurs favorables du lac : ${noms(fav) || 'aucun'}${toleres.size ? `, plus ${noms(toleres)} avec la tolérance` : ''}.`;
+  const desc = `${phrase} Directions favorables du lac : ${noms(fav) || 'aucun'}${toleres.size ? `, plus ${noms(toleres)} avec la tolérance` : ''}.`;
   let fleche = null;
   if (aDir) {
     fleche = s('g', { class: 'rose-fleche', transform: `rotate(${nombreSvg(dir)} ${ROSE_C} ${ROSE_C})`, 'aria-hidden': 'true' },
@@ -213,20 +213,20 @@ export function roseDesVents({ secteurs, tolerance = 0, dir = null, taille = 96,
  * `surBascule(i)` est appelé au changement (la rose n'a aucun état propre : l'appelant la redessine).
  * Zone de clic élargie vers l'extérieur pour viser du doigt ; une coche ✓ s'ajoute à la couleur.
  */
-export function roseChoix({ coches, surBascule, taille = 300, titre = 'Choix des secteurs favorables' }) {
+export function roseChoix({ coches, surBascule, taille = 300, titre = 'Choix des directions favorables' }) {
   const groupes = POINTS_ROSE.map((nom, i) => {
     const coche = coches.has(i);
-    const [cx, cy] = pointRose(33, i * PAS_ROSE_DEG);
+    const [cx, cy] = pointRose(31, i * PAS_ROSE_DEG);
     const g = s('g', {
       role: 'checkbox', tabindex: 0, 'data-i': i, 'aria-checked': coche ? 'true' : 'false',
       'aria-label': `${nom}, ${formatNombre(i * PAS_ROSE_DEG, 1)} degrés`, class: `rose-case${coche ? ' rose-case--coche' : ''}`,
     },
-    s('path', { d: cheminSecteur(i, 24, 44), class: `rose-sect ${coche ? 'rose-sect--fav' : 'rose-sect--non'}` }),
+    s('path', { d: cheminSecteur(i, 18, 44), class: `rose-sect ${coche ? 'rose-sect--fav' : 'rose-sect--non'}` }),
     coche ? s('path', {
       d: `M${nombreSvg(cx - 3.4)} ${nombreSvg(cy)} L${nombreSvg(cx - 0.8)} ${nombreSvg(cy + 2.8)} L${nombreSvg(cx + 3.6)} ${nombreSvg(cy - 3)}`,
       class: 'rose-coche', 'aria-hidden': 'true',
     }) : null,
-    s('path', { d: cheminSecteur(i, 18, 60, 0.4), class: 'rose-zone' }));
+    s('path', { d: cheminSecteur(i, 14, 60, 0.4), class: 'rose-zone' }));
     g.addEventListener('click', () => surBascule(i));
     g.addEventListener('keydown', (ev) => {
       if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); surBascule(i); }

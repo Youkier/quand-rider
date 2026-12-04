@@ -9,7 +9,7 @@ import {
 } from './core.js';
 import {
   libelleTendance, libelleStatut, formatModele, formatModeleResolution, formatModeleCourt, descriptionModele,
-  formatNombre, formatValeur, formatIntervalle, formatHeure, formatHeureMinute, formatDirection, formatDateHeure, formatMarge,
+  formatNombre, formatDuree, formatValeur, formatIntervalle, formatHeure, formatHeureMinute, formatDirection, formatDateHeure, formatMarge,
   jourLong, jourCourt, jourMoyen, distanceJour, phraseAnalyse, detailAnalyse,
 } from './texte.js';
 import {
@@ -126,7 +126,7 @@ function liensExternes(lac) {
 function resumeSecteurs(e, lac) {
   const tol = e.profil.direction.tolerance_deg;
   const parts = lac.secteurs.map((x) => `${x.nom} (${formatNombre(x.debut, 1)}° à ${formatNombre(x.fin, 1)}°)`);
-  const perso = lac.secteurs_personnalises ? ' (choisis dans vos réglages)' : '';
+  const perso = lac.secteurs_personnalises ? ' (choisies dans Mes spots)' : '';
   return `Vents favorables${perso} : ${parts.join(', ')}, avec une tolérance de ${formatNombre(tol, 1)}°.`;
 }
 
@@ -199,7 +199,7 @@ function blocRose(e, lac, prevue) {
   return h('div', { class: 'detail-rose' },
     roseDesVents({ secteurs: lac.secteurs, tolerance: tol, dir: prevue ? prevue.dir : null, taille: 96, titre: `Rose des vents de ${lac.nom}` }),
     h('p', { class: 'detail-rose-texte' },
-      prevue ? [`Vent du ${formatDirection(prevue.dir)}`, h('br'), dedans ? 'secteur favorable' : 'hors secteur favorable']
+      prevue ? [`Vent du ${formatDirection(prevue.dir)}`, h('br'), dedans ? 'direction favorable' : 'direction défavorable']
         : 'Direction indisponible'));
 }
 
@@ -569,7 +569,7 @@ function modeleReference(c) {
   return m ? m.modele : null;
 }
 
-/** « Plus d'infos » : grille jour par jour des modèles, balise, cartes, soleil, secteurs favorables, sources. */
+/** « Plus d'infos » : grille jour par jour des modèles, balise, cartes, soleil, directions favorables, sources. */
 function plusDInfos(e, c, lac, ctx) {
   const jourSoleil = ctx.soleil && ctx.soleil.jours[c.jour];
   const couverts = c.parModele.filter((m) => m.couvert).map((m) => formatModeleResolution(m.modele));
@@ -577,7 +577,8 @@ function plusDInfos(e, c, lac, ctx) {
     h('summary', {}, "Plus d'infos"),
     h('div', { class: 'repli-corps' },
       c.parModele.length ? [h('h4', {}, 'Ce que chaque modèle prévoit, jour après jour'), grille(e, c, lac, ctx)] : null,
-      h('h4', {}, 'Balise et cartes'),
+      h('h4', {}, 'Route, balise et cartes'),
+      h('p', { class: 'aide' }, typeof e.profil.temps_route_min[lac.id] === 'number' ? `Temps de route : ${formatDuree(e.profil.temps_route_min[lac.id])}.` : 'Temps de route : inconnu.'),
       blocBalise(e, lac),
       liensExternes(lac),
       jourSoleil ? h('p', { class: 'aide' }, `Jour : lever ${formatHeureMinute(jourSoleil.lever, e.profil.fuseau)}, coucher ${formatHeureMinute(jourSoleil.coucher, e.profil.fuseau)}. Seules les heures de jour comptent.`) : null,
@@ -589,14 +590,17 @@ function plusDInfos(e, c, lac, ctx) {
 /** `lien` = { lac, jour } lu dans l'adresse. */
 export function vueDetail(e, lien) {
   const lac = e.lacs.find((l) => l.id === lien.lac);
-  if (!lac) return message(e, "Ce lac n'existe pas dans la configuration.");
+  if (!lac) {
+    return message(e, "Ce spot n'est pas dans votre liste. Un spot personnel n'existe que sur le téléphone où il a été ajouté : ajoutez-le ici, ou importez votre liste.",
+      e.a(e.hrefSpots(), { class: 'bouton' }, 'Ouvrir Mes spots'));
+  }
   if (!e.bilan.jours.includes(lien.jour)) {
     return message(e, `Le ${jourLong(lien.jour)} est hors de la prévision (aujourd'hui à J+${e.bilan.jours.length - 1}).`);
   }
   const ligneLac = e.bilan.lacs.find((l) => l.id === lac.id);
   if (!ligneLac) {
-    return message(e, `${lac.nom} est masqué dans vos réglages.`,
-      e.a(e.hrefReglages(), { class: 'bouton' }, 'Ouvrir les réglages'));
+    return message(e, `${lac.nom} est décoché dans Mes spots.`,
+      e.a(e.hrefSpots(), { class: 'bouton' }, 'Ouvrir Mes spots'));
   }
   const c = ligneLac.cases.find((x) => x.jour === lien.jour);
   const k = ecartJours(e.aujourdhui, c.jour);
@@ -631,6 +635,7 @@ export function vueDetail(e, lien) {
     resume(e, c, evs, evolution, pluie, blocRose(e, lac, directionPrevue(e, c, ctx, serie))),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
     blocCommentaire(analyseCommentaire),
+    lac.balise ? null : h('p', { class: 'aide note-balise' }, "Pas de balise choisie : vérifiez le vent sur place avant d'aller à l'eau."),
     heureParHeure(e, c, lac, ctx, idRef),
     pourquoi(e, c, lac, ctx, k),
     c.parModele.some((m) => m.couvert) ? blocConvergence(e, lac, c, ctx, plage) : null,

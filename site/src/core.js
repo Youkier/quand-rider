@@ -152,6 +152,73 @@ export function appliquerReglagesLacs(lacs, reglages) {
   });
 }
 
+// ---------------------------------------------------------------- spots (lacs du dépôt + spots personnels)
+
+/** Préfixe des identifiants de spots personnels (ceux du dépôt n'en ont pas). */
+export const PREFIXE_PERSO = 'perso-';
+const IDS_DANGEREUX = new Set(['__proto__', 'constructor', 'prototype']);
+const arrondi5 = (x) => Math.round(x * 1e5) / 1e5;
+const MOTIF_ID_PERSO = /^perso-[a-z0-9]{1,30}$/;
+
+/**
+ * Liste effective des spots : les lacs du dépôt (dans l'ordre du dépôt), puis les spots personnels (dans l'ordre
+ * de la liste). `spots` = liste enregistrée dans les réglages du visiteur :
+ *  - entrée d'un lac du dépôt : { id, actif?: false, secteurs?: [indices de rose] } ;
+ *  - spot personnel : { id: "perso-…", nom, lat, lon, secteurs, balise: id|null, balise_nom?, balise_km?,
+ *    temps_route_min?, actif }.
+ * Chaque spot rendu a `actif` (booléen). Un lac du dépôt n'est jamais retiré ; une entrée invalide est ignorée
+ * (le lac garde ses valeurs par défaut). Un spot personnel sans temps de route a `temps_route_min: null`
+ * (route inconnue). Ne modifie rien. Les alertes n'appellent pas cette fonction.
+ */
+export function lacsEffectifs(lacsDepot, spots) {
+  const vus = new Set();
+  const liste = [];
+  for (const s of Array.isArray(spots) ? spots : []) {
+    if (!s || typeof s !== 'object' || typeof s.id !== 'string' || IDS_DANGEREUX.has(s.id) || vus.has(s.id)) continue;
+    vus.add(s.id); // dédoublonnage : la première entrée gagne
+    liste.push(s);
+  }
+  const parId = new Map(liste.map((s) => [s.id, s]));
+  const depot = lacsDepot.map((lac) => {
+    const s = parId.get(lac.id);
+    const sortie = { ...lac, actif: !(s && s.actif === false) };
+    if (s && s.secteurs !== undefined && !erreurIndicesSecteurs(s.secteurs)) {
+      sortie.secteurs = secteursDepuisIndices(s.secteurs);
+      sortie.secteurs_personnalises = true;
+    }
+    return sortie;
+  });
+  const idsDepot = new Set(lacsDepot.map((l) => l.id));
+  const persos = [];
+  for (const s of liste) {
+    if (idsDepot.has(s.id) || !MOTIF_ID_PERSO.test(s.id) || typeof s.nom !== 'string' || !s.nom
+        || !estNombre(s.lat) || s.lat < -90 || s.lat > 90 || !estNombre(s.lon) || s.lon < -180 || s.lon > 180
+        || erreurIndicesSecteurs(s.secteurs)) continue;
+    const balise = Number.isInteger(s.balise) && s.balise >= 0
+      ? {
+        id: s.balise, nom: typeof s.balise_nom === 'string' ? s.balise_nom : null,
+        distance_km: estNombre(s.balise_km) ? s.balise_km : null, url: `https://www.openwindmap.org/windbird-${s.balise}`,
+      } : null;
+    persos.push({
+      id: s.id, nom: s.nom, coordonnees: { lat: arrondi5(s.lat), lon: arrondi5(s.lon) }, secteurs: secteursDepuisIndices(s.secteurs),
+      secteurs_personnalises: true, balise, temps_route_min: estNombre(s.temps_route_min) ? s.temps_route_min : null,
+      perso: true, actif: s.actif !== false,
+    });
+  }
+  return [...depot, ...persos];
+}
+
+/**
+ * Profil avec les temps de route des spots personnels (`temps_route_min` du spot) ; un spot sans temps de
+ * route n'a aucune entrée (« route inconnue » : ni note de route, dernier au classement à égalité).
+ * Les temps de route des lacs du dépôt viennent du profil. Ne modifie pas le profil reçu.
+ */
+export function profilAvecRoutes(profil, lacs) {
+  const routes = { ...(profil.temps_route_min || {}) };
+  for (const lac of lacs) if (lac.perso && estNombre(lac.temps_route_min)) routes[lac.id] = lac.temps_route_min;
+  return { ...profil, temps_route_min: routes };
+}
+
 /** Plus petite aile dont la plage contient le vent (bornes incluses), quel que soit l'ordre ; sinon null. */
 export function aileConseillee(vent, ailes) {
   if (!estNombre(vent)) return null;
@@ -1185,6 +1252,7 @@ export function validerConfig(profil, lacs) {
     e.push('tendance.jours_compares invalide (1 à 3)');
   }
   if (!positifOuNul(st.balise_tolerance_go_nd)) e.push('statuts.balise_tolerance_go_nd invalide');
+  if (!positif(profil.balise && profil.balise.rayon_max_km)) e.push('balise.rayon_max_km invalide');
   const or = profil.orage || {};
   if (!positif(or.cape_seuil_j_kg)) e.push('orage.cape_seuil_j_kg invalide');
   if (!Array.isArray(or.codes_meteo_orage)) e.push('orage.codes_meteo_orage invalide');

@@ -6,6 +6,7 @@ import { bilan, jourLocal } from '../site/src/core.js';
 import {
   construireUrls, urlBalise, normaliser, normaliserCourant, normaliserHistorique, normaliserBalise,
   charger, cacheStockage, DUREES_CACHE_MS, MODELES,
+  lireCoordonnees, chercherLieu, balisesProches, distanceKm, reinitialiserBalises, DELAI_NOMINATIM_MS,
 } from '../site/src/openmeteo.js';
 import { profil, lacs as tousLesLacs, FUSEAU, H } from './aide.mjs';
 
@@ -552,4 +553,452 @@ test('cacheStockage : JSON, tolère un stockage défaillant', () => {
   assert.equal(c2.get('x'), null);
   assert.doesNotThrow(() => c2.set('x', 1));
   assert.doesNotThrow(() => c2.purger());
+});
+
+// ---------------------------------------------------------------- repli par spot (HTTP 400)
+
+const NOM_API = (u, p) => new URL(u).searchParams.get(p);
+// Réponse simulée à un seul modèle : clés SANS suffixe (comportement constaté d'Open-Meteo).
+function reponseUnModele(urlCourante, api) {
+  const lat = NOM_API(urlCourante, 'latitude');
+  const ref = copie(courant).find((_, i) => lacs[i].coordonnees.lat === Number(lat));
+  const sortie = { hourly: {}, hourly_units: {}, daily: {} };
+  for (const bloc of ['hourly', 'hourly_units', 'daily']) {
+    for (const [k, v] of Object.entries(ref[bloc])) {
+      if (k === 'time') sortie[bloc].time = v;
+      else if (k.endsWith(`_${api}`)) sortie[bloc][k.slice(0, -api.length - 1)] = v;
+    }
+  }
+  return sortie;
+}
+// Simule : aydat seul est accepté, tout appel contenant vichy avec le modèle AROME est refusé (400).
+function fetchHorsDomaine(appels) {
+  return async (url) => {
+    appels.push(url);
+    if (url.startsWith('https://api.openwindmap.org/')) return { ok: true, json: async () => copie(balise) };
+    const modeles = (NOM_API(url, 'models') || '').split(',');
+    const latitudes = NOM_API(url, 'latitude').split(',').map(Number);
+    const vichy = latitudes.includes(lacs[1].coordonnees.lat);
+    if (url.startsWith(URL_R2)) return { ok: true, status: 200, json: async () => copie(historique) };
+    if (vichy && modeles.includes('meteofrance_arome_france_hd')) {
+      return { ok: false, status: 400, json: async () => ({ error: true, reason: 'No data is available for this location' }) };
+    }
+    if (latitudes.length === 2) throw new Error('inattendu');
+    if (modeles.length === 1) return { ok: true, status: 200, json: async () => reponseUnModele(url, modeles[0]) };
+    return { ok: true, status: 200, json: async () => copie(courant)[latitudes[0] === lacs[0].coordonnees.lat ? 0 : 1] };
+  };
+}
+
+test('charger : HTTP 400 du groupé -> une requête par spot puis par modèle, modèle indisponible signalé, rien inventé', async () => {
+  const appels = [];
+  // Le groupé AROME+vichy est refusé : il faut aussi que le groupé (2 lacs) échoue en 400.
+  const base = fetchHorsDomaine(appels);
+  const fetchFn = async (url) => {
+    if (url.startsWith(URL_R1) && NOM_API(url, 'latitude').split(',').length === 2) {
+      appels.push(url);
+      return { ok: false, status: 400, json: async () => ({ error: true }) };
+    }
+    return base(url);
+  };
+  const r = await charger({ lacs, profil, fetchFn, cache: null, maintenant: t0 });
+  const courantAppels = appels.filter((u) => u.startsWith(URL_R1));
+  assert.equal(courantAppels.length, 1 + 1 + 1 + MODELES.length, 'groupé, aydat entier, vichy entier (refusé), vichy un modèle à la fois');
+  const aydat = r.series.filter((s) => s.lac === 'aydat' && s.decalage === 0);
+  const vichy = r.series.filter((s) => s.lac === 'vichy' && s.decalage === 0);
+  assert.equal(aydat.length, 7);
+  assert.deepEqual(vichy.map((s) => s.modele).sort(), NOMS.filter((n) => n !== 'arome_hd').sort());
+  assert.deepEqual(r.meta.modelesIndisponibles, [{ source: 'courant', lac: 'vichy', modele: 'arome_hd' }]);
+  assert.deepEqual(r.meta.erreurs, []);
+  assert.deepEqual(r.soleil.map((x) => x.lac), ['aydat', 'vichy']);
+  // Les valeurs de vichy sont celles de la réponse d'origine (renommage des clés sans altération).
+  const attendu = normaliserCourant(courant, lacs).series.find((s) => s.lac === 'vichy' && s.modele === 'arpege');
+  assert.deepEqual(vichy.find((s) => s.modele === 'arpege').heures, attendu.heures);
+});
+
+test('charger : cas normal = une seule requête groupée par source, sans modelesIndisponibles', async () => {
+  const appels = [];
+  const r = await charger({ lacs, profil, fetchFn: fetchSimule(TABLE, appels), cache: null, maintenant: t0 });
+  assert.equal(compte(appels, URL_R1), 1);
+  assert.deepEqual(r.meta.modelesIndisponibles, []);
+});
+
+test('charger : un spot refusé par tous les modèles = erreur de ce spot, les autres servis', async () => {
+  const fetchFn = async (url) => {
+    if (url.startsWith('https://api.openwindmap.org/')) return { ok: true, json: async () => copie(balise) };
+    if (url.startsWith(URL_R2)) return { ok: true, status: 200, json: async () => copie(historique) };
+    const lats = NOM_API(url, 'latitude').split(',').map(Number);
+    if (lats.length === 2 || lats[0] === lacs[1].coordonnees.lat) return { ok: false, status: 400, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => copie(courant)[0] };
+  };
+  const r = await charger({ lacs, profil, fetchFn, cache: null, maintenant: t0 });
+  assert.ok(r.series.some((s) => s.lac === 'aydat' && s.decalage === 0));
+  assert.ok(!r.series.some((s) => s.lac === 'vichy' && s.decalage === 0));
+  assert.deepEqual(r.meta.erreurs.map((e) => e.source), ['courant:vichy']);
+  assert.equal(r.meta.modelesIndisponibles.filter((m) => m.lac === 'vichy').length, 0, 'spot sans donnée = erreur, pas modèle');
+});
+
+test('charger : même repli pour l\'historique ; le résultat est mis en cache et rejoué sans nouvelle requête', async () => {
+  const appels = [];
+  const fetchFn = async (url) => {
+    appels.push(url);
+    if (url.startsWith('https://api.openwindmap.org/')) return { ok: true, json: async () => copie(balise) };
+    if (url.startsWith(URL_R1)) return { ok: true, status: 200, json: async () => copie(courant) };
+    const lats = NOM_API(url, 'latitude').split(',').map(Number);
+    if (lats.length === 2) return { ok: false, status: 400, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => copie(historique)[lats[0] === lacs[0].coordonnees.lat ? 0 : 1] };
+  };
+  const cache = memoire();
+  const r = await charger({ lacs, profil, fetchFn, cache, maintenant: t0 });
+  assert.equal(r.meta.historiqueIndisponible, false);
+  assert.ok(r.series.some((s) => s.decalage > 0 && s.lac === 'vichy'));
+  assert.equal(compte(appels, URL_R2), 3, 'groupé refusé + un par spot');
+  const avant = appels.filter((u) => !u.startsWith('https://api.openwindmap.org/')).length;
+  const r2 = await charger({ lacs, profil, fetchFn, cache, maintenant: t0 + 3600000 });
+  assert.equal(appels.filter((u) => !u.startsWith('https://api.openwindmap.org/')).length, avant, 'prévisions et historique viennent du cache');
+  assert.equal(r2.series.length, r.series.length);
+});
+
+test('charger : une erreur autre que 400 ne déclenche pas le repli', async () => {
+  const appels = [];
+  const fetchFn = async (url) => { appels.push(url); return { ok: false, status: 500, json: async () => ({}) }; };
+  const r = await charger({ lacs, profil, fetchFn, cache: null, maintenant: t0 });
+  assert.equal(compte(appels, URL_R1), 1);
+  assert.ok(r.meta.erreurs.some((e) => e.source === 'courant' && e.message === 'HTTP 500'));
+});
+
+test('charger : groupé en 400 puis HTTP 429 sur un spot = pas de requête par modèle, spot signalé en erreur', async () => {
+  const appels = [];
+  const fetchFn = async (url) => {
+    appels.push(url);
+    if (url.startsWith('https://api.openwindmap.org/')) return { ok: true, json: async () => copie(balise) };
+    if (url.startsWith(URL_R2)) return { ok: true, status: 200, json: async () => copie(historique) };
+    const lats = NOM_API(url, 'latitude').split(',').map(Number);
+    if (lats.length === 2) return { ok: false, status: 400, json: async () => ({}) };
+    return { ok: false, status: 429, json: async () => ({}) };
+  };
+  const r = await charger({ lacs, profil, fetchFn, cache: null, maintenant: t0 });
+  assert.equal(compte(appels, URL_R1), 1 + lacs.length, 'groupé + une requête par spot, aucune par modèle');
+  const sources = r.meta.erreurs.map((e) => e.source);
+  for (const l of lacs) assert.ok(sources.includes(`courant:${l.id}`), `erreur de ${l.id} signalée`);
+});
+
+test('construireUrls : options.modeles restreint les modèles', () => {
+  const u = construireUrls([lacs[0]], profil, { modeles: ['meteofrance_arpege_europe'] });
+  assert.equal(new URL(u.courant).searchParams.get('models'), 'meteofrance_arpege_europe');
+  assert.equal(new URL(u.historique).searchParams.get('models'), 'meteofrance_arpege_europe');
+  const aucun = construireUrls([lacs[0]], profil, { modeles: ['meteofrance_arome_france_hd'] });
+  assert.equal(new URL(aucun.courant).searchParams.get('models'), 'meteofrance_arome_france_hd');
+  assert.equal(new URL(aucun.historique).searchParams.get('models'), '', 'AROME sans historique');
+});
+
+// ---------------------------------------------------------------- lireCoordonnees
+
+const proche = (a, b) => Math.abs(a - b) < 1e-4;
+test('lireCoordonnees : décimaux (point, virgule, espace, point-virgule, signes)', () => {
+  for (const t of ['45.6652, 2.9859', '45.6652,2.9859', ' 45.6652 2.9859 ', '45,6652 2,9859', '45,6652; 2,9859', '45,6652, 2,9859', '45,6652;2,9859']) {
+    const c = lireCoordonnees(t);
+    assert.ok(c && proche(c.lat, 45.6652) && proche(c.lon, 2.9859), t);
+  }
+  assert.deepEqual(lireCoordonnees('-33.8688, 151.2093'), { lat: -33.8688, lon: 151.2093 });
+  assert.deepEqual(lireCoordonnees('48.85 -2.3'), { lat: 48.85, lon: -2.3 });
+  assert.deepEqual(lireCoordonnees('45, 2'), { lat: 45, lon: 2 });
+  assert.deepEqual(lireCoordonnees('0,0'), null, 'ambigu : un seul nombre décimal');
+  assert.deepEqual(lireCoordonnees('0, 0'), { lat: 0, lon: 0 });
+});
+
+test('lireCoordonnees : degrés, minutes, secondes', () => {
+  for (const t of ['45°39\'54.7"N 2°59\'09.2"E', '45°39′54.7″N 2°59′09.2″E', '45° 39\' 54.7" N, 2° 59\' 09.2" E', 'N 45°39\'54.7" E 2°59\'09.2"']) {
+    const c = lireCoordonnees(t);
+    assert.ok(c && proche(c.lat, 45 + 39 / 60 + 54.7 / 3600) && proche(c.lon, 2 + 59 / 60 + 9.2 / 3600), t);
+  }
+  const ouest = lireCoordonnees('48°51\'N 2°21\'W');
+  assert.ok(ouest.lat > 0 && ouest.lon < 0);
+  assert.ok(lireCoordonnees('48°51\'N 2°21\'O').lon < 0, 'O = ouest');
+  const sud = lireCoordonnees('33°52\'S 151°12\'E');
+  assert.ok(sud.lat < 0 && sud.lon > 0);
+  const ordre = lireCoordonnees('2°59\'09.2"E 45°39\'54.7"N');
+  assert.ok(proche(ordre.lat, 45.665194) && proche(ordre.lon, 2.985888), 'longitude écrite en premier');
+  const dm = lireCoordonnees('45°39.912\'N 2°59.153\'E');
+  assert.ok(proche(dm.lat, 45.6652) && proche(dm.lon, 2.98588));
+  const deg = lireCoordonnees('45.6652°N 2.9859°E');
+  assert.ok(proche(deg.lat, 45.6652) && proche(deg.lon, 2.9859));
+});
+
+test('lireCoordonnees : DMS invalides refusées', () => {
+  assert.equal(lireCoordonnees('45°75\'N 2°59\'E'), null, 'minutes >= 60');
+  assert.equal(lireCoordonnees('45°39\'61"N 2°59\'E'), null, 'secondes >= 60');
+  assert.equal(lireCoordonnees('45°39\'N 46°39\'N'), null, 'deux latitudes');
+  assert.equal(lireCoordonnees('45°39\'E 2°59\'E'), null, 'deux longitudes');
+  assert.equal(lireCoordonnees('45°39\'N'), null, 'une seule coordonnée');
+  assert.equal(lireCoordonnees('91°00\'N 2°59\'E'), null, 'latitude > 90');
+  assert.equal(lireCoordonnees('45°39\'N 181°00\'E'), null, 'longitude > 180');
+});
+
+test('lireCoordonnees : liens Google Maps', () => {
+  const liens = [
+    'https://www.google.com/maps/place/Lac+d%27Aydat/@45.6652,2.9859,15z/data=!3m1!4b1',
+    'https://www.google.com/maps/@45.6652,2.9859,15z',
+    'https://www.google.com/maps?q=45.6652,2.9859',
+    'https://www.google.fr/maps?q=45.6652%2C2.9859&z=14',
+    'https://maps.google.com/?ll=45.6652,2.9859&z=14',
+    'https://www.google.com/maps/search/?api=1&query=45.6652,2.9859',
+    'https://www.google.com/maps/dir/?api=1&destination=45.6652,2.9859',
+  ];
+  for (const l of liens) assert.deepEqual(lireCoordonnees(l), { lat: 45.6652, lon: 2.9859 }, l);
+  // Le lieu (!3d !4d) prime sur le centre de la vue (@).
+  const c = lireCoordonnees('https://www.google.com/maps/place/X/@45.70,2.90,12z/data=!3m1!4b1!4m5!3m4!1s0x1!8m2!3d45.6652!4d2.9859');
+  assert.deepEqual(c, { lat: 45.6652, lon: 2.9859 });
+  assert.deepEqual(lireCoordonnees('https://www.google.com/maps/@-33.8688,151.2093,12z'), { lat: -33.8688, lon: 151.2093 });
+});
+
+test('lireCoordonnees : liens OpenStreetMap', () => {
+  assert.deepEqual(lireCoordonnees('https://www.openstreetmap.org/#map=15/45.6652/2.9859'), { lat: 45.6652, lon: 2.9859 });
+  assert.deepEqual(lireCoordonnees('https://www.openstreetmap.org/?mlat=45.6652&mlon=2.9859#map=15/45.70/2.90'), { lat: 45.6652, lon: 2.9859 });
+  assert.deepEqual(lireCoordonnees('https://osm.org/go/xyz?mlon=2.9859&mlat=45.6652'), { lat: 45.6652, lon: 2.9859 });
+  assert.deepEqual(lireCoordonnees('https://www.openstreetmap.org/?lat=45.6652&lon=2.9859&zoom=15'), { lat: 45.6652, lon: 2.9859 });
+});
+
+test('lireCoordonnees : texte très long refusé tout de suite (pas de gel de la page)', () => {
+  const debut = Date.now();
+  assert.equal(lireCoordonnees('1'.repeat(5000)), null);
+  assert.equal(lireCoordonnees(`https://www.google.com/maps/@45.6,2.9,${'1'.repeat(3000)}z`), null);
+  assert.ok(Date.now() - debut < 1000);
+});
+
+test('lireCoordonnees : refus (hors bornes, texte, liens non gérés, types invalides)', () => {
+  for (const t of ['91, 2', '-91, 2', '45, 181', '45, -181', '', '   ', 'Lac d\'Aydat', '45.6652', '45.6652, abc', '1 2 3', '45.6652, 2.9859, 12',
+    'https://maps.app.goo.gl/abcdef', 'https://example.com/@45.6652,2.9859', 'https://www.google.com/maps?q=Lac+d+Aydat',
+    'https://evilgoogle.com/maps/@45.6652,2.9859', 'https://www.google.com/maps/@95.0,2.9859,15z']) {
+    assert.equal(lireCoordonnees(t), null, JSON.stringify(t));
+  }
+  for (const t of [null, undefined, 45, {}, []]) assert.equal(lireCoordonnees(t), null);
+  assert.deepEqual(lireCoordonnees('90, 180'), { lat: 90, lon: 180 });
+  assert.deepEqual(lireCoordonnees('-90, -180'), { lat: -90, lon: -180 });
+});
+
+// ---------------------------------------------------------------- chercherLieu
+
+const REPONSE_NOMINATIM = [
+  { place_id: 1, lat: '45.7', lon: '2.9', category: 'place', type: 'village', name: 'Aydat', display_name: 'Aydat, Issoire, Puy-de-Dôme, France' },
+  { place_id: 2, lat: '45.6652', lon: '2.98589', category: 'water', type: 'lake', name: "Lac d'Aydat", display_name: "Lac d'Aydat, Aydat, Puy-de-Dôme, France" },
+  { place_id: 3, lat: '45.6', lon: '2.8', category: 'natural', type: 'water', name: '', display_name: 'Étang X, Auvergne, France' },
+  { place_id: 4, lat: 'x', lon: '2', category: 'water', type: 'lake', name: 'Cassé', display_name: 'Cassé' },
+];
+function fetchNominatim(appels, reponse = REPONSE_NOMINATIM) {
+  return async (url, options) => {
+    appels.push({ url, options, t: Date.now() });
+    return { ok: true, status: 200, json: async () => copie(reponse) };
+  };
+}
+
+test('chercherLieu : URL Nominatim, résultats normalisés, plans d\'eau en tête, entrées invalides écartées', async () => {
+  const appels = [];
+  const r = await chercherLieu('  Lac  d\'Aydat ', { fetchFn: fetchNominatim(appels), pays: 'FR', maintenant: 1 });
+  const u = new URL(appels[0].url);
+  assert.equal(u.origin + u.pathname, 'https://nominatim.openstreetmap.org/search');
+  assert.equal(u.searchParams.get('format'), 'jsonv2');
+  assert.equal(u.searchParams.get('accept-language'), 'fr');
+  assert.equal(u.searchParams.get('countrycodes'), 'fr');
+  assert.ok(Number(u.searchParams.get('limit')) <= 8);
+  assert.equal(u.searchParams.get('q'), "lac d'aydat");
+  assert.equal(appels[0].options, undefined, 'aucun en-tête ni referrerPolicy personnalisé');
+  assert.deepEqual(r, [
+    { nom: "Lac d'Aydat", detail: 'Aydat, Puy-de-Dôme, France', lat: 45.6652, lon: 2.98589, type: 'lake', source: 'osm' },
+    { nom: 'Étang X', detail: 'Auvergne, France', lat: 45.6, lon: 2.8, type: 'water', source: 'osm' },
+    { nom: 'Aydat', detail: 'Issoire, Puy-de-Dôme, France', lat: 45.7, lon: 2.9, type: 'village', source: 'osm' },
+  ]);
+  const sansPays = [];
+  await chercherLieu('aydat', { fetchFn: fetchNominatim(sansPays), maintenant: 1 });
+  assert.equal(new URL(sansPays[0].url).searchParams.has('countrycodes'), false);
+});
+
+test('chercherLieu : cache 30 jours (texte normalisé), puis expiration ; texte trop court = aucun appel', async () => {
+  const appels = [];
+  const cache = memoire();
+  const fetchFn = fetchNominatim(appels);
+  const t = 1_000_000;
+  await chercherLieu('Aydat', { fetchFn, cache, maintenant: t });
+  await chercherLieu('Aydat', { fetchFn, cache, maintenant: t + 29 * 86400000 });
+  assert.equal(appels.length, 1);
+  assert.deepEqual(cache.cles(), ['lieu:aydat']);
+  await chercherLieu('Aydat', { fetchFn, cache, maintenant: t + 31 * 86400000 });
+  assert.equal(appels.length, 2);
+  assert.deepEqual(await chercherLieu('a', { fetchFn, cache, maintenant: t }), []);
+  assert.deepEqual(await chercherLieu('   ', { fetchFn, cache, maintenant: t }), []);
+  assert.equal(appels.length, 2);
+});
+
+test('chercherLieu : échec réseau, HTTP 429 et réponse inattendue = erreur explicite, rien en cache', async () => {
+  const cache = memoire();
+  await assert.rejects(chercherLieu('Aydat zzz1', { fetchFn: async () => { throw new Error('réseau coupé'); }, cache, maintenant: 1 }),
+    /Recherche de lieu impossible.*réseau coupé/);
+  await assert.rejects(chercherLieu('Aydat zzz2', { fetchFn: async () => ({ ok: false, status: 429, json: async () => ({}) }), cache, maintenant: 1 }),
+    /HTTP 429/);
+  await assert.rejects(chercherLieu('Aydat zzz3', { fetchFn: fetchNominatim([], { erreur: 1 }), cache, maintenant: 1 }), /inattendue/);
+  assert.deepEqual(cache.cles(), []);
+});
+
+test('chercherLieu : deux recherches rapprochées sont espacées d\'au moins 1 s', async () => {
+  const appels = [];
+  const fetchFn = fetchNominatim(appels);
+  await Promise.all([chercherLieu('espace un', { fetchFn, maintenant: 1 }), chercherLieu('espace deux', { fetchFn, maintenant: 1 })]);
+  assert.equal(appels.length, 2);
+  assert.ok(appels[1].t - appels[0].t >= DELAI_NOMINATIM_MS - 20, `écart ${appels[1].t - appels[0].t} ms`);
+});
+
+// ---------------------------------------------------------------- balisesProches
+
+const station = (id, nom, lat, lon, etat = 'on', date = '2026-12-04T10:00:00.000Z') => ({
+  id, meta: { name: nom, description: `site ${nom}` }, location: { latitude: lat, longitude: lon },
+  measurements: { date }, status: { state: etat },
+});
+const LISTE = { doc: 'x', data: [
+  station(1, 'Loin', 46.5, 2.0),
+  station(2, 'Proche', 45.70, 2.98),
+  station(3, 'Un peu plus loin', 45.74, 2.98, 'off'),
+  station(4, 'Hors rayon', 45.80, 2.98),
+  { id: 5, meta: { name: 'Sans position' } },
+] };
+const fetchBalises = (appels) => async (url) => { appels.push(url); return { ok: true, status: 200, json: async () => copie(LISTE) }; };
+
+test('distanceKm : haversine (références connues)', () => {
+  assert.equal(distanceKm(45, 2, 45, 2), 0);
+  assert.ok(Math.abs(distanceKm(0, 0, 0, 1) - 111.19) < 0.1);
+  assert.ok(Math.abs(distanceKm(48.8566, 2.3522, 51.5074, -0.1278) - 343.5) < 1.5, 'Paris-Londres');
+});
+
+test('balisesProches : rayon, tri par distance, actives et inactives, mesure en ms', async () => {
+  reinitialiserBalises();
+  const appels = [];
+  const r = await balisesProches(45.6652, 2.9859, { fetchFn: fetchBalises(appels), rayonKm: 11, maintenant: 1000 });
+  assert.equal(appels[0], 'https://api.openwindmap.org/v1/live-with-meta/all');
+  assert.deepEqual(r.map((s) => s.id), [2, 3]);
+  assert.equal(r[0].nom, 'Proche');
+  assert.equal(r[0].description, 'site Proche');
+  assert.equal(r[0].active, true);
+  assert.equal(r[1].active, false);
+  assert.equal(r[0].derniereMesure, Date.parse('2026-12-04T10:00:00.000Z'));
+  assert.ok(r[0].distanceKm > 3 && r[0].distanceKm < 7 && r[0].distanceKm < r[1].distanceKm);
+  assert.deepEqual(Object.keys(r[0]).sort(), ['active', 'derniereMesure', 'description', 'distanceKm', 'id', 'nom']);
+  const large = await balisesProches(45.6652, 2.9859, { fetchFn: fetchBalises([]), rayonKm: 20, maintenant: 1000 });
+  assert.deepEqual(large.map((s) => s.id), [2, 3, 4]);
+  assert.deepEqual(await balisesProches(10, 10, { fetchFn: fetchBalises([]), rayonKm: 11, maintenant: 1000 }), []);
+});
+
+test('balisesProches : cache 6 h (liste compacte), au plus une requête par 60 s sans cache', async () => {
+  reinitialiserBalises();
+  const appels = [];
+  const cache = memoire();
+  const fetchFn = fetchBalises(appels);
+  const t = 5_000_000;
+  await balisesProches(45.6652, 2.9859, { fetchFn, cache, rayonKm: 11, maintenant: t });
+  reinitialiserBalises();
+  await balisesProches(45.6652, 2.9859, { fetchFn, cache, rayonKm: 11, maintenant: t + 5 * 3600000 });
+  assert.equal(appels.length, 1, 'cache de 6 h');
+  assert.ok(cache.get('balises:liste').donnees.length === 4, 'liste compacte, station sans position écartée');
+  reinitialiserBalises();
+  await balisesProches(45.6652, 2.9859, { fetchFn, cache, rayonKm: 11, maintenant: t + 7 * 3600000 });
+  assert.equal(appels.length, 2, 'expiré après 6 h');
+  // Sans cache : deux appels à moins de 60 s -> une seule requête.
+  reinitialiserBalises();
+  const sans = [];
+  await balisesProches(45.6652, 2.9859, { fetchFn: fetchBalises(sans), rayonKm: 11, maintenant: t });
+  await balisesProches(45.0, 2.0, { fetchFn: fetchBalises(sans), rayonKm: 11, maintenant: t + 30000 });
+  assert.equal(sans.length, 1);
+  await balisesProches(45.0, 2.0, { fetchFn: fetchBalises(sans), rayonKm: 11, maintenant: t + 61000 });
+  assert.equal(sans.length, 2);
+});
+
+test('balisesProches : échec réseau explicite, paramètres invalides refusés', async () => {
+  reinitialiserBalises();
+  await assert.rejects(balisesProches(45, 2, { fetchFn: async () => { throw new Error('réseau coupé'); }, rayonKm: 11, maintenant: 1 }), /Liste des balises indisponible.*réseau coupé/);
+  await assert.rejects(balisesProches(45, 2, { fetchFn: async () => ({ ok: false, status: 503, json: async () => ({}) }), rayonKm: 11, maintenant: 1 }), /HTTP 503/);
+  await assert.rejects(balisesProches(45, 2, { fetchFn: async () => ({ ok: true, json: async () => ({}) }), rayonKm: 11, maintenant: 1 }), /inattendue/);
+  await assert.rejects(balisesProches(95, 2, { fetchFn: fetchBalises([]), rayonKm: 11 }), /coordonnées/);
+  await assert.rejects(balisesProches(45, 2, { fetchFn: fetchBalises([]) }), /rayonKm/);
+  await assert.rejects(balisesProches(45, 2, { fetchFn: fetchBalises([]), rayonKm: 0 }), /rayonKm/);
+});
+
+// ---------------------------------------------------------------- cache borné, balises à la suite
+
+function faussStockage(init = {}, { quota = Infinity } = {}) {
+  const m = new Map(Object.entries(init));
+  return {
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem(k, v) {
+      const taille = [...m.entries()].filter(([c]) => c !== k).reduce((s, [, x]) => s + x.length, 0) + v.length;
+      if (taille > quota) throw new Error('QuotaExceededError');
+      m.set(k, v);
+    },
+    removeItem: (k) => { m.delete(k); },
+    cles: () => [...m.keys()].sort(),
+  };
+}
+const JOUR = 86400000;
+const entree = (t) => JSON.stringify({ t, url: 'u', donnees: 1 });
+
+test('cacheStockage.purger : 30 jours, 50 lieux les plus récents, par-spot 24 h, réglages intacts', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  const init = {
+    'quand-rider.reglages': '{"a":1}',
+    'quand-rider:courant': entree(now - 31 * JOUR),
+    'quand-rider:historique': entree(now - 29 * JOUR),
+    'quand-rider:courant:par-spot': entree(now - 25 * 3600000),
+    'quand-rider:historique:par-spot': entree(now - 23 * 3600000),
+    'quand-rider:balises:liste': entree(now - 40 * JOUR),
+    'autre-appli:x': entree(now - 90 * JOUR),
+    'quand-rider:http://ancienne': 'x',
+  };
+  for (let i = 0; i < 60; i += 1) init[`quand-rider:lieu:l${i}`] = entree(now - i * 1000);
+  const s = faussStockage(init);
+  cacheStockage(s).purger(now);
+  const cles = s.cles();
+  assert.ok(cles.includes('quand-rider.reglages'), 'réglages intacts');
+  assert.equal(s.getItem('quand-rider.reglages'), '{"a":1}');
+  assert.ok(cles.includes('autre-appli:x'), 'clés étrangères intactes');
+  assert.ok(!cles.includes('quand-rider:courant'));
+  assert.ok(cles.includes('quand-rider:historique'));
+  assert.ok(!cles.includes('quand-rider:courant:par-spot'));
+  assert.ok(cles.includes('quand-rider:historique:par-spot'));
+  assert.ok(!cles.includes('quand-rider:balises:liste'));
+  assert.ok(!cles.includes('quand-rider:http://ancienne'));
+  const lieux = cles.filter((c) => c.startsWith('quand-rider:lieu:'));
+  assert.equal(lieux.length, 50);
+  assert.ok(lieux.includes('quand-rider:lieu:l0') && !lieux.includes('quand-rider:lieu:l59'), 'les plus récents sont gardés');
+});
+
+test('cacheStockage.set : quota dépassé -> cache vidé (pas les réglages), un seul nouvel essai, puis abandon silencieux', () => {
+  const s = faussStockage({ 'quand-rider.reglages': '{"a":1}', 'quand-rider:vieux': 'x'.repeat(50) }, { quota: 100 });
+  const c = cacheStockage(s);
+  c.set('neuf', { v: 'y'.repeat(40) });
+  assert.ok(s.getItem('quand-rider:neuf'), 'écrit après purge');
+  assert.equal(s.getItem('quand-rider:vieux'), null);
+  assert.equal(s.getItem('quand-rider.reglages'), '{"a":1}');
+  // Trop gros même après purge : abandon sans exception, réglages toujours là.
+  assert.doesNotThrow(() => c.set('enorme', 'z'.repeat(500)));
+  assert.equal(s.getItem('quand-rider:enorme'), null);
+  assert.equal(s.getItem('quand-rider.reglages'), '{"a":1}');
+});
+
+test('charger : balises dédoublonnées et demandées à la suite, cache 10 min conservé', async () => {
+  const [a, b] = lacs;
+  const lacsB = [{ ...a, balise: { id: 2011 } }, { ...b, balise: { id: 2011 } }, { ...a, id: 'c', balise: { id: 2012 } }];
+  let enCours = 0; let maxEnCours = 0; const appelsB = [];
+  const base = fetchSimule(TABLE);
+  const fetchFn = async (url) => {
+    if (!url.startsWith('https://api.openwindmap.org/')) return base(url);
+    appelsB.push(url); enCours += 1; maxEnCours = Math.max(maxEnCours, enCours);
+    await new Promise((ok) => setTimeout(ok, 5));
+    enCours -= 1;
+    return base(url);
+  };
+  const cache = memoire();
+  const r = await charger({ lacs: lacsB, profil, fetchFn, cache, maintenant: t0 });
+  assert.deepEqual(appelsB, [urlBalise(2011), urlBalise(2012)], 'un appel par identifiant, dans l ordre');
+  assert.equal(maxEnCours, 1, 'jamais deux requêtes de balise en parallèle');
+  assert.deepEqual(r.balises.map((x) => x.lac), [a.id, b.id, 'c']);
+  await charger({ lacs: lacsB, profil, fetchFn, cache, maintenant: t0 + 5 * 60000 });
+  assert.equal(appelsB.length, 2, 'cache de 10 min');
 });

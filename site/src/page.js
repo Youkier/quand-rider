@@ -2,14 +2,17 @@
 // puis affiche le bilan, le détail d'un lac et d'un jour, ou les réglages. Aucune règle de calcul ici :
 // tout vient de core.js ; aucun innerHTML (textContent et createElement uniquement).
 
-import { bilan, recommander, validerConfig, jourLocal } from './core.js';
-import { charger, cacheStockage } from './openmeteo.js';
-import { lienProfond, lireLienProfond, formatDateHeure, formatModeleResolution } from './texte.js';
+import { bilan, recommander, validerConfig, jourLocal, profilAvecRoutes } from './core.js';
+import * as openmeteo from './openmeteo.js';
+import { lienProfond, lireLienProfond, formatDateHeure, formatModeleResolution, formatModele } from './texte.js';
 import { lireReglages, ecrireReglages, construireProfil, construireLacs, lacsVisibles, ecartsVides } from './reglages.js';
 import { h, remplacer } from './dom.js';
 import { vueBilan } from './vue-bilan.js';
 import { vueDetail } from './vue-detail.js';
 import { vueReglages } from './vue-reglages.js';
+import { vueSpots } from './vue-spots.js';
+
+const { charger, cacheStockage } = openmeteo;
 
 const racine = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -36,12 +39,15 @@ const e = {
   defauts: null, lacsBase: [], lacs: [], ecarts: ecartsVides(), profil: null, lacsAffiches: [],
   donnees: { series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: false, erreurs: [] } },
   maintenant: Date.now(), aujourdhui: '', bilan: null, reco: null, message: null, exemple,
-  chargement: true, tendancesEnAttente: false, erreursConfig: [],
+  chargement: true, tendancesEnAttente: false, tendancesChargees: false, erreursConfig: [], rechargement: false,
+  api: openmeteo, cache: null,
 };
 
 const suffixeExemple = exemple ? `exemple=${exemple}` : '';
 e.hrefAccueil = () => (suffixeExemple ? `./?${suffixeExemple}` : './');
 e.hrefReglages = () => `./?reglages=1${suffixeExemple ? `&${suffixeExemple}` : ''}`;
+/** Liste des spots (sans argument), formulaire d'ajout (« nouveau ») ou de modification (identifiant du spot). */
+e.hrefSpots = (cible) => `./?spots=1${cible ? `&spot=${encodeURIComponent(cible)}` : ''}${suffixeExemple ? `&${suffixeExemple}` : ''}`;
 e.hrefDetail = (lac, jour) => lienProfond('./', lac, jour) + (suffixeExemple ? `&${suffixeExemple}` : '');
 
 /** Lien interne : vrai lien (clic droit, nouvel onglet), mais la navigation reste dans la page. */
@@ -65,12 +71,12 @@ e.rendreVue = () => rendreVue(false);
 // ---------------------------------------------------------------- calcul
 
 function recalculer() {
-  const r = construireProfil(e.defauts.profil, e.lacs, e.ecarts);
-  e.profil = r.profil;
+  const r = construireProfil(e.defauts.profil, e.lacsBase, e.ecarts);
   if (r.erreurs.length) e.erreursConfig = r.erreurs;
-  // Lacs effectifs : secteurs par défaut + secteurs choisis par le visiteur (les alertes gardent ceux par défaut).
+  // Spots effectifs : lacs du dépôt + spots personnels du visiteur, cochés ou non (les alertes gardent le dépôt).
   e.lacs = construireLacs(e.lacsBase, e.ecarts);
-  e.lacsAffiches = lacsVisibles(e.lacs, e.ecarts);
+  e.lacsAffiches = lacsVisibles(e.lacs);
+  e.profil = profilAvecRoutes(r.profil, e.lacs);
   e.aujourdhui = jourLocal(e.maintenant, e.profil.fuseau);
   const { series, soleil, balises } = e.donnees;
   e.bilan = bilan({ lacs: e.lacsAffiches, profil: e.profil, series, soleil, balises, maintenant: e.maintenant });
@@ -81,6 +87,7 @@ e.appliquerEcarts = (ecarts) => {
   e.ecarts = ecarts;
   const persiste = exemple ? true : ecrireReglages(stockageLocal(), ecarts);
   recalculer();
+  planifierRecharge();
   return persiste;
 };
 
@@ -94,6 +101,10 @@ function nomSource(src) {
     const lac = e.lacs.find((l) => l.id === src.slice(7));
     return `Balise de ${lac ? lac.nom : src.slice(7)}`;
   }
+  if (src.startsWith('courant:')) {
+    const lac = e.lacs.find((l) => l.id === src.slice(8));
+    return `Prévisions de ${lac ? lac.nom : src.slice(8)}`;
+  }
   return src;
 }
 
@@ -106,13 +117,25 @@ function bandeaux() {
     bandes.push(h('p', { class: 'bandeau bandeau--exemple' }, 'DONNÉES FICTIVES : vent inventé pour voir tous les statuts. Ne pas se fier à ces prévisions.'));
   }
   for (const m of e.erreursConfig) bandes.push(h('p', { class: 'bandeau bandeau--erreur' }, `Réglages : ${m}`));
-  if (e.tendancesEnAttente) {
+  if (e.rechargement) {
     bandes.push(h('p', { class: 'bandeau bandeau--attente', role: 'status' },
-      'Chargement des tendances… Les flèches, Probable et Doute s\'afficheront dans un instant ; pour l\'instant, au plus Possible.'));
+      'Chargement des prévisions des spots cochés… Un spot ajouté reste « indisponible » le temps de son arrivée.'));
+  }
+  // Emplacement de hauteur fixe : le message d'attente puis « Tendances à jour » (rien ne saute quand il change).
+  if (!vueEnSaisie() && (e.tendancesEnAttente || e.tendancesChargees)) {
+    bandes.push(e.tendancesEnAttente
+      ? h('p', { class: 'bandeau bandeau--attente bandeau--emplacement', role: 'status' },
+        'Tendances en cours de chargement : les statuts affichés sont provisoires (au plus Possible).')
+      : h('p', { class: 'bandeau bandeau--emplacement bandeau--ok', role: 'status' }, '✓ Tendances à jour.'));
   }
   if (!e.chargement && e.donnees.meta.historiqueIndisponible) {
     bandes.push(h('p', { class: 'bandeau bandeau--erreur', role: 'status' },
       "Tendances indisponibles : l'historique des prévisions n'a pas pu être chargé. Probable et Doute ne peuvent pas être calculés, les créneaux annoncés restent Possible."));
+  }
+  for (const m of e.donnees.meta.modelesIndisponibles || []) {
+    const lac = e.lacs.find((l) => l.id === m.lac);
+    if (!lac || !lac.actif) continue;
+    bandes.push(h('p', { class: 'bandeau bandeau--attente' }, `${formatModele(m.modele)} indisponible ici (${lac.nom}) : ce modèle ne couvre pas ce point.`));
   }
   for (const er of e.donnees.meta.erreurs) {
     bandes.push(h('p', { class: 'bandeau bandeau--erreur' }, `${nomSource(er.source)} : indisponible pour le moment (${er.message}). Les cases concernées affichent « indisponible ».`));
@@ -134,6 +157,28 @@ function majPied() {
 }
 
 /** Écran de chargement : dit ce qui se passe, avec un squelette léger à la place de l'accueil. */
+/** Écrans où l'on saisit : jamais redessinés par l'arrivée de nouvelles données. */
+function vueEnSaisie() {
+  const p = new URLSearchParams(location.search);
+  return p.get('reglages') === '1' || p.get('spots') === '1';
+}
+
+/** Ligne discrète de l'accueil quand tous les spots ne sont pas cochés. */
+function ligneSpots() {
+  const n = e.lacsAffiches.length;
+  const t = e.lacs.length;
+  if (n >= t) return null;
+  return h('p', { class: 'ligne-spots' }, `${n} spot${n > 1 ? 's' : ''} affiché${n > 1 ? 's' : ''} sur ${t} · `,
+    e.a(e.hrefSpots(), {}, 'Mes spots'));
+}
+
+function vueAucunSpot() {
+  return h('section', { class: 'detail' },
+    h('h2', { id: 'titre-reco', tabindex: '-1' }, 'Aucun spot coché'),
+    h('p', { class: 'vide' }, 'Cochez au moins un spot pour voir les prévisions.'),
+    e.a(e.hrefSpots(), { class: 'bouton' }, 'Ouvrir Mes spots'));
+}
+
 function ecranChargement() {
   return h('section', { class: 'chargement', 'aria-labelledby': 'titre-chargement' },
     h('p', { class: 'chargement-titre', id: 'titre-chargement', role: 'status' }, 'Chargement des prévisions…'),
@@ -185,6 +230,9 @@ function rendreVue(remonter, conserver = false) {
   if (p.get('reglages') === '1') {
     contenu = vueReglages(e);
     titre = 'Réglages – Quand Rider';
+  } else if (p.get('spots') === '1') {
+    contenu = vueSpots(e, p.get('spot'));
+    titre = 'Mes spots – Quand Rider';
   } else if (e.chargement) {
     contenu = ecranChargement();
   } else {
@@ -193,15 +241,17 @@ function rendreVue(remonter, conserver = false) {
       contenu = vueDetail(e, lien);
       const lac = e.lacs.find((l) => l.id === lien.lac);
       titre = `${lac ? lac.nom : lien.lac}, ${lien.jour} – Quand Rider`;
+    } else if (!e.lacsAffiches.length) {
+      contenu = vueAucunSpot();
     } else {
-      contenu = vueBilan(e);
+      contenu = [ligneSpots(), vueBilan(e)];
     }
   }
   remplacer(racine, bandeaux(), contenu);
-  e.chargementAffiche = e.chargement && p.get('reglages') !== '1';
+  e.chargementAffiche = e.chargement && !vueEnSaisie();
   document.title = titre;
-  const lienReglages = document.getElementById('lien-reglages');
-  lienReglages.setAttribute('href', e.hrefReglages());
+  document.getElementById('lien-reglages').setAttribute('href', e.hrefReglages());
+  document.getElementById('lien-spots').setAttribute('href', e.hrefSpots());
   if (remonter) {
     window.scrollTo(0, 0);
     const titreVue = racine.querySelector('h2[tabindex="-1"]') || racine;
@@ -214,12 +264,74 @@ function rendreVue(remonter, conserver = false) {
 /** Nouvelles données (prévision courante seule, puis avec l'historique) : calcul puis affichage de la vue en cours. */
 function afficherDonnees(donnees, enAttente) {
   e.donnees = donnees;
+  if (e.tendancesEnAttente && !enAttente) e.tendancesChargees = true;
   e.tendancesEnAttente = enAttente;
   e.chargement = false;
+  e.rechargement = false;
   recalculer();
-  // Pas de redessin sous les réglages : un formulaire en cours de saisie ne doit pas être effacé.
-  if (new URLSearchParams(location.search).get('reglages') === '1') { majPied(); return; }
+  // Pas de redessin sous les réglages ni sous « Mes spots » : un formulaire en cours de saisie ne doit pas être effacé.
+  if (vueEnSaisie()) { majPied(); return; }
   rendreVue(false, true);
+}
+
+// ---------------------------------------------------------------- chargement des prévisions
+
+const DONNEES_VIDES = { series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: false, erreurs: [], modelesIndisponibles: [] } };
+let jeton = 0;
+let minuterie = null;
+let signatures = new Map(); // id du spot -> signature (point + balise) des données chargées
+let visees = new Map(); // signatures du dernier chargement LANCÉ (même s'il n'est pas fini) : référence du rechargement
+let enCours = false;
+
+const signatureDe = (l) => JSON.stringify([l.coordonnees.lat, l.coordonnees.lon, l.balise ? l.balise.id : null]);
+
+/** Charge les spots cochés (deux temps : prévision courante, puis tendances). Un chargement plus récent annule le précédent. */
+async function chargerDonnees() {
+  const mon = ++jeton;
+  const lacs = e.lacsAffiches;
+  const nouvelles = new Map(lacs.map((l) => [l.id, signatureDe(l)]));
+  visees = nouvelles;
+  enCours = true;
+  // Les données d'un spot dont le point ou la balise a changé ne sont plus valables : retirées, jamais gardées en silence.
+  const valables = (x) => signatures.get(x.lac) === nouvelles.get(x.lac);
+  e.donnees = {
+    series: e.donnees.series.filter(valables), soleil: e.donnees.soleil.filter(valables), balises: e.donnees.balises.filter(valables),
+    meta: e.donnees.meta,
+  };
+  signatures = new Map([...nouvelles].filter(([id]) => signatures.get(id) === nouvelles.get(id)));
+  if (!lacs.length) { enCours = false; afficherDonnees(DONNEES_VIDES, false); return; }
+  try {
+    const final = await charger({
+      lacs, profil: e.profil, cache: e.cache, maintenant: e.maintenant,
+      surCourant: (partiel) => { if (mon === jeton) { signatures = nouvelles; afficherDonnees(partiel, true); } },
+    });
+    if (mon !== jeton) return;
+    signatures = nouvelles;
+    afficherDonnees(final, false);
+  } catch (err) {
+    if (mon === jeton) {
+      visees = new Map(signatures); // rien de neuf n'est chargé : un nouveau changement de liste relancera le chargement
+      afficherDonnees({ ...DONNEES_VIDES, meta: { horodatage: {}, historiqueIndisponible: true, erreurs: [{ source: 'chargement', message: err.message }], modelesIndisponibles: [] } }, false);
+    }
+  } finally {
+    if (mon === jeton) enCours = false;
+  }
+}
+
+/** Après une modification de la liste : recharge (une seule fois, après une courte pause) si les spots chargés ont changé. */
+function planifierRecharge() {
+  if (exemple || !e.defauts) return;
+  // Comparaison avec le dernier chargement lancé, pas avec le dernier terminé : décocher puis recocher un spot
+  // pendant qu'un chargement sans lui est en cours doit relancer un chargement avec lui.
+  const change = e.lacsAffiches.length !== visees.size
+    || e.lacsAffiches.some((l) => visees.get(l.id) !== signatureDe(l));
+  clearTimeout(minuterie);
+  if (!change) {
+    if (!enCours) e.rechargement = false; // sinon le bandeau « Chargement… » resterait affiché pour rien
+    return;
+  }
+  e.rechargement = true;
+  minuterie = setTimeout(() => { e.maintenant = Date.now(); chargerDonnees(); }, 700);
 }
 
 // ---------------------------------------------------------------- démarrage
@@ -243,22 +355,33 @@ async function demarrer() {
   e.defauts = { profil, lacs };
   e.lacsBase = lacs;
   e.lacs = lacs;
-  const lus = lireReglages(exemple ? null : stockageLocal(), profil, lacs);
+  const stockage = stockageLocal();
+  e.cache = stockage ? cacheStockage(stockage) : null;
+  const lus = lireReglages(exemple ? null : stockage, profil, lacs);
   e.ecarts = lus.ecarts;
   e.erreursConfig = lus.erreurs;
   e.maintenant = Date.now();
+  let modeleExemple = null;
+  if (exemple) {
+    // Mode exemple : doublures fictives de la recherche de lieux et de balises ; un spot personnel fictif en mode 2.
+    modeleExemple = await import('./exemple.js');
+    e.api = modeleExemple.apiExemple;
+    e.cache = null;
+    e.maintenant = modeleExemple.MAINTENANT_EXEMPLE;
+    if (exemple === '2') e.ecarts = { ...e.ecarts, spots: [modeleExemple.SPOT_EXEMPLE] };
+    if (exemple) e.ecarts = { ...e.ecarts, groupes: modeleExemple.GROUPES_EXEMPLE };
+  }
   recalculer();
   rendreVue(false);
   window.addEventListener('popstate', () => rendreVue(true));
 
-  // Prévisions : toujours pour tous les lacs (même requête, même cache) ; le masquage se fait à l'affichage.
   // Deux temps : la prévision courante s'affiche dès qu'elle arrive, les tendances (historique) ensuite.
   try {
     if (exemple) {
-      const { chargerExemple, MAINTENANT_EXEMPLE } = await import('./exemple.js');
-      e.maintenant = MAINTENANT_EXEMPLE;
-      const complet = await chargerExemple(exemple, lacs, profil);
-      e.lacsBase = complet.lacs;
+      const { chargerExemple } = modeleExemple;
+      const complet = await chargerExemple(exemple, e.lacsAffiches, profil);
+      const ids = new Set(complet.lacs.map((l) => l.id));
+      e.lacsBase = lacs.filter((l) => ids.has(l.id));
       if (essaiHistorique === 'attente' || essaiHistorique === 'lent') {
         afficherDonnees({
           ...complet, series: complet.series.filter((x) => !(x.decalage > 0)),
@@ -270,14 +393,9 @@ async function demarrer() {
       afficherDonnees(complet, false);
       return;
     }
-    const stockage = stockageLocal();
-    const final = await charger({
-      lacs, profil: e.profil, cache: stockage ? cacheStockage(stockage) : null, maintenant: e.maintenant,
-      surCourant: (partiel) => afficherDonnees(partiel, true),
-    });
-    afficherDonnees(final, false);
+    await chargerDonnees();
   } catch (err) {
-    afficherDonnees({ series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: true, erreurs: [{ source: 'chargement', message: err.message }] } }, false);
+    afficherDonnees({ ...DONNEES_VIDES, meta: { horodatage: {}, historiqueIndisponible: true, erreurs: [{ source: 'chargement', message: err.message }], modelesIndisponibles: [] } }, false);
   }
 }
 

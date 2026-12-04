@@ -2,7 +2,7 @@
 // Module pur : aucun accès au DOM, aucun fetch, jamais Date.now(). Les libellés de statut, de modèle,
 // les formats d'heure et le lien profond d'un lac et d'un jour sont définis ici une seule fois.
 
-import { jourLocal, heureLocale, ecartJours, POINTS_ROSE } from './core.js';
+import { jourLocal, heureLocale, ecartJours, POINTS_ROSE, indicesSecteurs } from './core.js';
 
 // ---------------------------------------------------------------- lien profond
 
@@ -389,4 +389,44 @@ export function detailAnalyse(a) {
   lignes.push('Règles basées sur Météo-France et le Met Office, seuils réglables. '
     + "C'est un commentaire, pas une raison de naviguer ou de renoncer : vérifiez une balise en temps réel et les règles du plan d'eau.");
   return lignes;
+}
+
+// ---------------------------------------------------------------- spots
+
+/** Lien « Voir sur la carte » (OpenStreetMap) d'un point, ou null si les coordonnées sont invalides. */
+export function lienCarte(lat, lon) {
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)
+      || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  const a = Math.round(lat * 1e5) / 1e5;
+  const o = Math.round(lon * 1e5) / 1e5;
+  return `https://www.openstreetmap.org/?mlat=${a}&mlon=${o}#map=14/${a}/${o}`;
+}
+
+/** Distance d'une balise : « 4,2 km » (une décimale sous 10 km), ou « distance inconnue ». */
+export function formatKm(km) {
+  if (typeof km !== 'number' || !Number.isFinite(km)) return 'distance inconnue';
+  return `${formatNombre(km < 10 ? Math.round(km * 10) / 10 : Math.round(km), km < 10 ? 1 : 0).replace(',0', '')} km`;
+}
+
+/**
+ * Résumé d'un spot de la liste : « 6 directions · balise à 4,2 km · 45 min » (« route inconnue » sans temps de route).
+ * `lac` = spot effectif (core.lacsEffectifs) ; `route` = temps de route en minutes ou undefined/null (inconnu).
+ */
+export function resumeSpot(lac, route) {
+  const n = indicesSecteurs(lac.secteurs).length;
+  const parts = [`${n} direction${n > 1 ? 's' : ''}`];
+  if (!lac.balise) parts.push('pas de balise');
+  else if (typeof lac.balise.distance_km === 'number') parts.push(`balise à ${formatKm(lac.balise.distance_km)}`);
+  else parts.push(`balise ${lac.balise.nom || ''}`.trim());
+  parts.push(typeof route === 'number' && Number.isFinite(route) ? formatDuree(route) : 'route inconnue');
+  return parts.join(' · ');
+}
+
+/** Date et heure d'une dernière mesure de balise (ms) ou « aucune mesure ». */
+export function mesureBalise(t, maintenant, fuseau) {
+  if (typeof t !== 'number' || !Number.isFinite(t)) return 'aucune mesure connue';
+  const age = Math.max(0, maintenant - t);
+  if (age < 3600000) return `mesure il y a ${Math.max(1, Math.round(age / 60000))} min`;
+  if (age < 48 * 3600000) return `mesure il y a ${Math.round(age / 3600000)} h`;
+  return `dernière mesure le ${formatDateHeure(t, fuseau)}`;
 }

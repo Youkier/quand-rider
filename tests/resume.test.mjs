@@ -67,7 +67,7 @@ test('grouperHeures : heures consécutives de même état regroupées, créneau 
   ];
   const g = grouperHeures(hs, { debut: 1 * H1, fin: 4 * H1 });
   assert.deepEqual(g.map((x) => [x.type, x.aile, x.mots.join('+'), x.debut / H1, x.fin / H1]), [
-    ['hors', null, 'trop faible', 0, 1], ['creneau', '7m', '', 1, 3], ['creneau', '5m', '', 3, 4], ['hors', null, 'trop fort+hors secteur', 5, 6],
+    ['hors', null, 'trop faible', 0, 1], ['creneau', '7m', '', 1, 3], ['creneau', '5m', '', 3, 4], ['hors', null, 'trop fort+hors direction', 5, 6],
   ]);
   assert.equal(g[1].ventMin, 15); assert.equal(g[1].ventMax, 17);
   assert.equal(g[1].rafMin, 19); assert.equal(g[1].rafMax, 21);
@@ -86,7 +86,7 @@ test("resumeAucun : vent du jour et raison commune, sinon raisons réunies", () 
   const orage = (t) => evh(t, { etat: 'non_navigable', aile: null, vent: 15, orage: true, raisons: ['orage'] });
   assert.equal(resumeAucun([orage(0), orage(H1)], profil), '15 nd, orage');
   assert.equal(resumeAucun([orage(0), faible(H1, 9)], profil), '9–15 nd, orage ou trop faible');
-  assert.deepEqual(motsRaisons({ raisons: ['orage', 'direction hors secteur'] }), ['hors secteur']);
+  assert.deepEqual(motsRaisons({ raisons: ['orage', 'direction hors secteur'] }), ['hors direction']);
 });
 
 test("ventTexte : décimales quand l'arrondi tombe sur une borne d'aile que la valeur n'atteint pas", () => {

@@ -124,9 +124,9 @@ export function ligneAile(creneau, profil) {
   return parts.join(' · ');
 }
 
-const MOT_RAISON = { 'vent trop faible': 'trop faible', 'vent hors plage': 'trop fort', 'direction hors secteur': 'hors secteur' };
+const MOT_RAISON = { 'vent trop faible': 'trop faible', 'vent hors plage': 'trop fort', 'direction hors secteur': 'hors direction' };
 
-/** Mots courts d'une heure non navigable : « trop faible », « trop fort », « hors secteur » (vide si autre raison). */
+/** Mots courts d'une heure non navigable : « trop faible », « trop fort », « hors direction » (vide si autre raison). */
 export function motsRaisons(ev) {
   return ev.raisons.map((r) => MOT_RAISON[r]).filter(Boolean);
 }

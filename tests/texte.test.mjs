@@ -143,3 +143,40 @@ test("distanceJour : aujourd'hui, demain, dans N jours", () => {
   assert.equal(distanceJour('2026-12-03', '2026-12-04'), 'hier');
   assert.equal(distanceJour('2026-12-01', '2026-12-04'), 'il y a 3 jours');
 });
+
+import { lienCarte, formatKm, resumeSpot, mesureBalise } from '../site/src/texte.js';
+import { lacs as lacsDepot } from './aide.mjs';
+import { lacsEffectifs } from '../site/src/core.js';
+
+test('lienCarte : OpenStreetMap avec marqueur, refuse les coordonnées invalides', () => {
+  assert.equal(lienCarte(45.66652, 2.98591), 'https://www.openstreetmap.org/?mlat=45.66652&mlon=2.98591#map=14/45.66652/2.98591');
+  assert.equal(lienCarte(91, 0), null);
+  assert.equal(lienCarte(0, 181), null);
+  assert.equal(lienCarte('45', 3), null);
+  assert.equal(lienCarte(NaN, 3), null);
+});
+
+test('formatKm et mesureBalise', () => {
+  assert.equal(formatKm(4.2), '4,2 km');
+  assert.equal(formatKm(4), '4 km');
+  assert.equal(formatKm(10.6), '11 km');
+  assert.equal(formatKm(null), 'distance inconnue');
+  const t = ts('2026-12-04', 10);
+  assert.equal(mesureBalise(t, t + 5 * 60000, FUSEAU), 'mesure il y a 5 min');
+  assert.equal(mesureBalise(t, t + 3 * 3600000, FUSEAU), 'mesure il y a 3 h');
+  assert.match(mesureBalise(t, t + 3 * 86400000, FUSEAU), /^dernière mesure le /);
+  assert.equal(mesureBalise(null, t, FUSEAU), 'aucune mesure connue');
+});
+
+test('resumeSpot : secteurs, balise, route (route inconnue dite)', () => {
+  const eff = lacsEffectifs(lacsDepot, [
+    { id: 'perso-a', nom: 'A', lat: 45, lon: 3, secteurs: [1], balise: null, actif: true },
+    { id: 'perso-b', nom: 'B', lat: 45, lon: 3, secteurs: [1, 2, 3], balise: 2011, balise_km: 4.2, balise_nom: 'V', actif: true },
+  ]);
+  const a = eff.find((l) => l.id === 'perso-a');
+  const b = eff.find((l) => l.id === 'perso-b');
+  assert.equal(resumeSpot(a, undefined), '1 direction · pas de balise · route inconnue');
+  assert.equal(resumeSpot(b, 45), '3 directions · balise à 4,2 km · 45 min');
+  assert.match(resumeSpot(eff.find((l) => l.id === 'vichy'), 20), /balise à 4,2 km/);
+  assert.match(resumeSpot(eff.find((l) => l.id === 'bort'), 20), /pas de balise/);
+});

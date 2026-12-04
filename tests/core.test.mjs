@@ -1323,3 +1323,119 @@ test('commentaire : formulations interdites jamais produites dans la phrase ni d
   }
   assert.ok(n > 100);
 });
+
+// ------------------------------------------------------------ spots : liste effective, spot personnel, route inconnue
+
+import { lacsEffectifs, profilAvecRoutes, secteursDepuisIndices, indicesSecteurs } from '../site/src/core.js';
+
+const perso = (plus = {}) => ({
+  id: 'perso-t1', nom: 'Spot test', lat: 45.1, lon: 3.2, secteurs: [9, 10], balise: null, actif: true, ...plus,
+});
+
+test('lacsEffectifs : sans réglage, les lacs du dépôt, tous cochés, intacts', () => {
+  const avant = structuredClone(lacs);
+  const r = lacsEffectifs(lacs, undefined);
+  assert.deepEqual(lacs, avant);
+  assert.deepEqual(r.map((l) => l.id), lacs.map((l) => l.id));
+  assert.ok(r.every((l) => l.actif === true && !l.perso));
+  assert.deepEqual(lacsEffectifs(lacs, []).map((l) => l.id), lacs.map((l) => l.id));
+  assert.deepEqual(lacsEffectifs(lacs, 'n\'importe quoi').length, lacs.length);
+});
+
+test('lacsEffectifs : décoché, secteurs choisis, spot personnel ajouté après les lacs du dépôt', () => {
+  const r = lacsEffectifs(lacs, [{ id: 'bort', actif: false }, { id: 'aydat', secteurs: [4] }, perso({ temps_route_min: 40, balise: 2011, balise_nom: 'Vernet', balise_km: 4.2 })]);
+  assert.equal(r.length, lacs.length + 1);
+  assert.equal(r.find((l) => l.id === 'bort').actif, false);
+  assert.equal(r.find((l) => l.id === 'aydat').secteurs_personnalises, true);
+  assert.deepEqual(indicesSecteurs(r.find((l) => l.id === 'aydat').secteurs), [4]);
+  const p = r[r.length - 1];
+  assert.equal(p.id, 'perso-t1');
+  assert.equal(p.perso, true);
+  assert.deepEqual(p.coordonnees, { lat: 45.1, lon: 3.2 });
+  assert.deepEqual(p.secteurs, secteursDepuisIndices([9, 10]));
+  assert.equal(p.balise.id, 2011);
+  assert.equal(p.balise.nom, 'Vernet');
+  assert.equal(p.temps_route_min, 40);
+  assert.equal(lacsEffectifs(lacs, [perso()])[lacs.length].balise, null);
+  assert.equal(lacsEffectifs(lacs, [perso()])[lacs.length].temps_route_min, null);
+});
+
+test('lacsEffectifs : une entrée invalide est ignorée, un lac du dépôt n\'est jamais retiré ni renommé', () => {
+  const r = lacsEffectifs(lacs, [
+    { id: 'aydat', nom: 'Piraté', coordonnees: { lat: 0, lon: 0 }, secteurs: [] }, null, 3, { id: 5 },
+    perso({ id: 'sans-prefixe' }), perso({ id: 'perso-t2', lat: 200 }), perso({ id: 'perso-t3', secteurs: [] }),
+    perso({ id: 'perso-t4', nom: '' }), perso({ id: 'perso-t5', nom: 3 }),
+  ]);
+  assert.equal(r.length, lacs.length);
+  assert.deepEqual(r.find((l) => l.id === 'aydat'), { ...lac('aydat'), actif: true });
+});
+
+test('profilAvecRoutes : la route d\'un spot personnel entre au profil, un spot sans route n\'a aucune entrée', () => {
+  const eff = lacsEffectifs(lacs, [perso({ temps_route_min: 25 }), perso({ id: 'perso-t2' })]);
+  const avant = structuredClone(profil);
+  const p = profilAvecRoutes(profil, eff);
+  assert.deepEqual(profil, avant);
+  assert.equal(p.temps_route_min['perso-t1'], 25);
+  assert.equal('perso-t2' in p.temps_route_min, false);
+  assert.equal(p.temps_route_min.aydat, profil.temps_route_min.aydat);
+});
+
+test('spot personnel dans le bilan : statut calculé avec ses propres secteurs, route inconnue acceptée', () => {
+  const eff = lacsEffectifs(lacs, [perso(), perso({ id: 'perso-t2', temps_route_min: 5, secteurs: [4] })]);
+  const p = profilAvecRoutes(profil, eff);
+  const lacsPerso = eff.filter((l) => l.perso);
+  const dirSSO = 213; // dans les secteurs [9, 10] (SSO, SO), hors de [4] (E)
+  const series = [];
+  for (const l of lacsPerso) {
+    for (const m of ['arome_hd', 'arpege']) {
+      for (const d of [0, 2]) {
+        series.push(serie(l.id, m, jourComplet('aydat', J1, plage(11, 16), { dir: dirSSO }), d));
+      }
+    }
+  }
+  const b = bilan({
+    lacs: lacsPerso, profil: p, series, balises: [], maintenant: ts(J, 18),
+    soleil: lacsPerso.map((l) => soleil(l.id, joursLongs)),
+  });
+  assert.equal(b.lacs.length, 2);
+  const c1 = b.lacs.find((l) => l.id === 'perso-t1').cases.find((x) => x.jour === J1);
+  const c2 = b.lacs.find((l) => l.id === 'perso-t2').cases.find((x) => x.jour === J1);
+  assert.equal(c1.statut, 'probable');
+  assert.ok(c1.creneau && Number.isFinite(c1.creneau.note), 'la route inconnue ne casse pas la note');
+  assert.equal(c2.statut, 'aucun', 'le vent vient du SSO : défavorable pour le spot qui n\'a coché que E');
+});
+
+test('route inconnue : à égalité, un spot sans route passe après un spot avec route', () => {
+  const p = { ...profil, temps_route_min: { ...profil.temps_route_min, 'perso-t1': 200 } };
+  const cases = [cas('perso-sans', J, 'go', { creneau: { note: 50 } }), cas('perso-t1', J, 'go', { creneau: { note: 50 } })];
+  assert.equal(recommander(bilanDe(cases), p).principal.lac, 'perso-t1');
+  assert.equal(recommander(bilanDe([...cases].reverse()), p).principal.lac, 'perso-t1');
+  // la route ne l'emporte jamais sur le statut ni sur la note
+  const mieux = [cas('perso-sans', J, 'go', { creneau: { note: 60 } }), cas('perso-t1', J, 'go', { creneau: { note: 50 } })];
+  assert.equal(recommander(bilanDe(mieux), p).principal.lac, 'perso-sans');
+});
+
+test('note du créneau : sans temps de route, la composante est retirée (note quand même calculée)', () => {
+  const p = profilAvecRoutes(profil, lacsEffectifs(lacs, [perso()]));
+  const hs = plage(11, 14).map((h) => evaluerHeure(heure('aydat', J, h), ctx('aydat', [J])));
+  const cr = creneaux(hs, p.creneau.duree_min_h)[0];
+  const sans = noterCreneau(cr, 'perso-t1', p);
+  const avec = noterCreneau(cr, 'aydat', p);
+  assert.ok(Number.isFinite(sans.note));
+  assert.equal('temps_route' in sans.composantes, false);
+  assert.equal('temps_route' in avec.composantes, true);
+});
+
+test('lacsEffectifs : identifiants dangereux ignorés, doublons écartés, coordonnées arrondies', () => {
+  const lacs = [{ id: 'aydat', nom: 'Aydat', coordonnees: { lat: 45, lon: 3 }, secteurs: [] }];
+  const base = { nom: 'X', lat: 45.123456789, lon: 1e-7, secteurs: [0], balise: null };
+  const r = lacsEffectifs(lacs, [
+    { ...base, id: '__proto__' }, { ...base, id: 'constructor' }, { ...base, id: 'prototype' },
+    { ...base, id: 'perso-a' }, { ...base, id: 'perso-a', nom: 'Doublon' }, { ...base, id: 'aydat', actif: false },
+  ]);
+  assert.deepEqual(r.map((l) => l.id), ['aydat', 'perso-a']);
+  assert.equal(r[0].actif, false);
+  assert.equal(r[1].nom, 'X');
+  assert.equal(r[1].coordonnees.lat, 45.12346);
+  assert.equal(r[1].coordonnees.lon, 0);
+});

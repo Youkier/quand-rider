@@ -92,3 +92,15 @@ test("affichage : seuils d'affichage présents et contrôlés", () => {
     assert.ok(validerConfig(absent, lacs).some((m) => m.includes(`affichage.${cle}`)), `${cle} absent`);
   }
 });
+
+test('balise.rayon_max_km : présent (11 km) et contrôlé', () => {
+  assert.equal(profil.balise.rayon_max_km, 11);
+  for (const valeur of [0, -1, '11', null, NaN]) {
+    const mauvais = structuredClone(profil);
+    mauvais.balise.rayon_max_km = valeur;
+    assert.ok(validerConfig(mauvais, lacs).some((m) => m.includes('balise.rayon_max_km')), String(valeur));
+  }
+  const absent = structuredClone(profil);
+  delete absent.balise;
+  assert.ok(validerConfig(absent, lacs).some((m) => m.includes('balise.rayon_max_km')));
+});

@@ -46,6 +46,9 @@
   "creneau": {
     "duree_min_h": 2
   },
+  "balise": {
+    "rayon_max_km": 11
+  },
   "statuts": {
     "balise_tolerance_go_nd": 3,
     "modeles_min_probable": 2,

@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://api.open-meteo.com https://previous-runs-api.open-meteo.com https://api.openwindmap.org; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://api.open-meteo.com https://previous-runs-api.open-meteo.com https://api.openwindmap.org https://nominatim.openstreetmap.org; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0b3d5c">
@@ -15,9 +15,15 @@
   <a class="evitement" href="#app">Aller au contenu</a>
   <header class="entete">
     <h1>Quand Rider</h1>
+    <nav class="entete-actions" aria-label="Menu">
+    <a id="lien-spots" class="bouton-reglages bouton-reglages--texte" href="./?spots=1" aria-label="Mes spots">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <span class="bouton-libelle">Spots</span>
+    </a>
     <a id="lien-reglages" class="bouton-reglages" href="./?reglages=1" aria-label="Réglages">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
     </a>
+    </nav>
   </header>
 
   <main id="app" tabindex="-1">
@@ -36,10 +42,10 @@
         <ul id="maj"><li>en cours…</li></ul>
         <p>Modèles utilisés (du plus précis au moins précis) :</p>
         <ul id="modeles"></ul>
-        <p>Balises : <a href="https://www.openwindmap.org/" target="_blank" rel="noopener noreferrer">OpenWindMap</a>.</p>
       </div>
     </details>
     <p class="credit">Données <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0)</p>
+    <p class="credit">Données de vent : <a href="https://openwindmap.org" target="_blank" rel="noopener noreferrer">© contributeurs du réseau OpenWindMap</a> · Recherche de lieux : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© contributeurs OpenStreetMap (ODbL)</a></p>
   </footer>
 
   <p class="barre-avertissement" role="note">⚠ Aide à la décision : vérifiez une balise et les règles du plan d'eau</p>

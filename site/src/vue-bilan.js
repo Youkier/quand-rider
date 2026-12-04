@@ -27,6 +27,7 @@ function carteHeros(e, c) {
   const alerte = alerteAile(c.creneau, e.profil);
   return e.a(e.hrefDetail(c.lac, c.jour), { class: `heros heros--${c.statut}`, 'aria-label': nomAccessible(e, c) },
     h('span', { class: 'heros-haut' }, badge(c.statut, { nu: true }),
+      e.tendancesEnAttente ? h('span', { class: 'heros-provisoire' }, 'provisoire') : null,
       h('span', { class: 'heros-quand' }, majuscule(jourRelatif(c.jour, e.aujourdhui)))),
     h('span', { class: 'heros-lac' }, nomLac(e, c.lac)),
     h('span', { class: 'heros-heures' }, plageTexte(c.creneau, e.profil.fuseau), aile(e, c)),

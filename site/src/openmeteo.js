@@ -68,9 +68,16 @@ function periode(options, joursParDefaut) {
   return `forecast_days=${options.jours || joursParDefaut}`;
 }
 
+// Identifiants Open-Meteo à demander : tous ceux de `parmi`, ou ceux de options.modeles (repli par modèle).
+function listeModeles(parmi, options) {
+  const apis = parmi.map((m) => m.api);
+  return Array.isArray(options.modeles) ? apis.filter((a) => options.modeles.includes(a)) : apis;
+}
+
 /**
  * Les deux requêtes groupées (tous les lacs dans chacune) : { courant, historique }.
- * options (essais et enregistrement de fixtures) : { jours } ou { debut, fin } (« AAAA-MM-JJ »),
+ * options (essais et enregistrement de fixtures) : { modeles: [identifiants API] } restreint les modèles (repli
+ * par modèle de `charger`), { jours } ou { debut, fin } (« AAAA-MM-JJ »),
  * appliqué aux deux requêtes ; `joursHistorique` ne change que l'historique.
  * R1 demande `profil.previsions.portee_jours` jours (J à J+10 inclus = 11) ; R2 reste à 7 jours.
  */
@@ -82,14 +89,14 @@ export function construireUrls(lacs, profil, options = {}) {
   const commun = `latitude=${latitude}&longitude=${longitude}&wind_speed_unit=kn&timeformat=unixtime`;
   const courant = `${URL_COURANT}?${commun}`
     + `&hourly=${VARIABLES_COURANT.join(',')}&daily=sunrise,sunset`
-    + `&models=${MODELES.map((m) => m.api).join(',')}`
+    + `&models=${listeModeles(MODELES, options).join(',')}`
     + `&${periode(options, portee)}`;
   const variablesHistorique = VARIABLES_HISTORIQUE
     .flatMap((v) => DECALAGES.map((n) => `${v}_previous_day${n}`));
   const optionsHistorique = { ...options, jours: options.joursHistorique || options.jours };
   const historique = `${URL_HISTORIQUE}?${commun}`
     + `&hourly=${variablesHistorique.join(',')}`
-    + `&models=${MODELES_HISTORIQUE.map((m) => m.api).join(',')}`
+    + `&models=${listeModeles(MODELES_HISTORIQUE, options).join(',')}`
     + `&${periode(optionsHistorique, JOURS_HISTORIQUE)}`;
   return { courant, historique };
 }
@@ -263,7 +270,49 @@ export function normaliserBalise(json, lacId) {
  * `purger()` supprime les anciennes entrées « <prefixe>http… » (cache d'avant la refonte, une clé
  * par URL).
  */
+export const CACHE_AGE_MAX_MS = 30 * 86400000;
+export const CACHE_PAR_SPOT_AGE_MAX_MS = 24 * 3600000;
+export const CACHE_LIEUX_MAX = 50;
+// Clé des réglages (site/src/reglages.js) : jamais touchée par le cache. Elle ne commence pas par le
+// préfixe « quand-rider: » (point, pas deux-points), et la garde ci-dessous le garantit aussi pour un autre préfixe.
+const CLE_REGLAGES_PROTEGEE = 'quand-rider.reglages';
+
 export function cacheStockage(stockage, prefixe = 'quand-rider:') {
+  // Clés du cache (jamais celle des réglages).
+  const cles = () => {
+    const out = [];
+    for (let i = 0; i < stockage.length; i += 1) {
+      const cle = stockage.key(i);
+      if (typeof cle === 'string' && cle.startsWith(prefixe) && !cle.startsWith(CLE_REGLAGES_PROTEGEE)) out.push(cle);
+    }
+    return out;
+  };
+  const purger = (maintenant = Date.now()) => {
+    try {
+      const aRetirer = [];
+      const lieux = [];
+      for (const cle of cles()) {
+        const nom = cle.slice(prefixe.length);
+        if (nom.startsWith('http')) { aRetirer.push(cle); continue; } // cache d'avant la refonte
+        let t = null;
+        try {
+          const e = JSON.parse(stockage.getItem(cle));
+          t = e && Number.isFinite(e.t) ? e.t : null;
+        } catch { /* illisible : on ne sait pas l'âge */ }
+        if (nom.startsWith('lieu:')) { lieux.push({ cle, t: t === null ? -Infinity : t }); continue; }
+        if (t === null) continue;
+        if (nom === 'courant:par-spot' || nom === 'historique:par-spot') {
+          if (maintenant - t > CACHE_PAR_SPOT_AGE_MAX_MS) aRetirer.push(cle);
+        } else if (maintenant - t > CACHE_AGE_MAX_MS) aRetirer.push(cle);
+      }
+      lieux.sort((a, b) => b.t - a.t);
+      for (const l of lieux.slice(CACHE_LIEUX_MAX)) aRetirer.push(l.cle);
+      for (const l of lieux.slice(0, CACHE_LIEUX_MAX)) {
+        if (l.t !== -Infinity && maintenant - l.t > CACHE_AGE_MAX_MS) aRetirer.push(l.cle);
+      }
+      for (const cle of new Set(aRetirer)) stockage.removeItem(cle);
+    } catch { /* stockage indisponible : rien à purger */ }
+  };
   return {
     get(cle) {
       try {
@@ -272,44 +321,106 @@ export function cacheStockage(stockage, prefixe = 'quand-rider:') {
       } catch { return null; }
     },
     set(cle, valeur) {
-      try { stockage.setItem(prefixe + cle, JSON.stringify(valeur)); } catch { /* quota : tant pis */ }
-    },
-    purger() {
+      let texte;
+      try { texte = JSON.stringify(valeur); } catch { return; }
+      try { stockage.setItem(prefixe + cle, texte); return; } catch { /* quota probable */ }
+      // Quota : on vide le cache (jetable, jamais les réglages) et on réessaie une fois, puis on abandonne.
       try {
-        const anciennes = [];
-        for (let i = 0; i < stockage.length; i += 1) {
-          const cle = stockage.key(i);
-          if (typeof cle === 'string' && cle.startsWith(`${prefixe}http`)) anciennes.push(cle);
-        }
-        for (const cle of anciennes) stockage.removeItem(cle);
-      } catch { /* stockage indisponible : rien à purger */ }
+        for (const k of cles()) stockage.removeItem(k);
+        stockage.setItem(prefixe + cle, texte);
+      } catch { /* abandon silencieux */ }
     },
+    purger,
   };
+}
+
+// Entrée de cache valide (même URL, assez récente, pas dans le futur) ou null.
+async function entreeCache({ cle, url, dureeMs, cache, maintenant }) {
+  if (!cache) return null;
+  let entree = null;
+  try { entree = await cache.get(cle); } catch { entree = null; }
+  if (entree && entree.url === url && Number.isFinite(entree.t) && entree.t <= maintenant
+    && maintenant - entree.t < dureeMs) return entree;
+  return null;
 }
 
 // Récupère un JSON, via le cache s'il est assez récent et s'il vient de la même URL.
 // Entrée de cache : { t, url, donnees }. Renvoie { donnees, horodatage, valide }.
+// Une réponse HTTP en erreur lève une Error portant `statut` (le code HTTP).
 async function recuperer({ cle, url, dureeMs, fetchFn, cache, maintenant, valider = null }) {
-  if (cache) {
-    let entree = null;
-    try { entree = await cache.get(cle); } catch { entree = null; }
-    if (entree && entree.url === url && Number.isFinite(entree.t) && entree.t <= maintenant
-      && maintenant - entree.t < dureeMs) {
-      // Une entrée de cache illisible est ignorée (on retourne au réseau).
-      try {
-        return { donnees: entree.donnees, horodatage: entree.t, valide: valider ? valider(entree.donnees) : null };
-      } catch { /* entrée inutilisable : réseau */ }
-    }
+  const entree = await entreeCache({ cle, url, dureeMs, cache, maintenant });
+  if (entree) {
+    // Une entrée de cache illisible est ignorée (on retourne au réseau).
+    try {
+      return { donnees: entree.donnees, horodatage: entree.t, valide: valider ? valider(entree.donnees) : null };
+    } catch { /* entrée inutilisable : réseau */ }
   }
-  const reponse = await fetchFn(url);
-  if (!reponse.ok) throw new Error(`HTTP ${reponse.status}`);
-  const donnees = await reponse.json();
+  const donnees = await jsonDe(fetchFn, url);
   // Validation avant mise en cache : une réponse inexploitable n'est jamais conservée.
   const valide = valider ? valider(donnees) : null;
   if (cache) {
     try { await cache.set(cle, { t: maintenant, url, donnees }); } catch { /* sans cache, on continue */ }
   }
   return { donnees, horodatage: maintenant, valide };
+}
+
+async function jsonDe(fetchFn, url) {
+  const reponse = await fetchFn(url);
+  if (!reponse.ok) {
+    const e = new Error(`HTTP ${reponse.status}`);
+    e.statut = reponse.status;
+    throw e;
+  }
+  return reponse.json();
+}
+
+// ---------------------------------------------------------------- repli par spot (HTTP 400)
+
+// Une requête à UN seul modèle renvoie des clés sans suffixe (constaté 2026-12-04) : on les suffixe
+// pour retrouver le format d'une requête multi-modèles, que lisent les normaliseurs.
+function fusionnerModeles(parts) {
+  const element = { hourly: {}, hourly_units: {}, daily: {} };
+  const retenus = [];
+  for (const { api, json } of parts) {
+    const h = json && json.hourly;
+    if (!h || !Array.isArray(h.time)) continue;
+    const t0 = element.hourly.time;
+    if (t0 && (t0.length !== h.time.length || t0[0] !== h.time[0])) continue; // grille différente : écartée
+    for (const [k, v] of Object.entries(h)) {
+      if (k === 'time') element.hourly.time = element.hourly.time || v;
+      else element.hourly[`${k}_${api}`] = v;
+    }
+    for (const [k, v] of Object.entries(json.hourly_units || {})) {
+      if (k !== 'time') element.hourly_units[`${k}_${api}`] = v;
+    }
+    for (const [k, v] of Object.entries(json.daily || {})) {
+      if (k === 'time') element.daily.time = element.daily.time || v;
+      else element.daily[`${k}_${api}`] = v;
+    }
+    retenus.push(api);
+  }
+  return { element: retenus.length ? element : null, retenus };
+}
+
+// Un spot : d'abord tous les modèles ensemble ; si l'API refuse, un modèle à la fois. Un modèle sans
+// donnée pour ce point est « indisponible » (jamais remplacé). Renvoie { element|null, manquants:[api], raison }.
+async function chargerUnSpot(nom, lac, profil, modelesApi, fetchFn) {
+  try {
+    const json = await jsonDe(fetchFn, construireUrls([lac], profil)[nom]);
+    return { element: Array.isArray(json) ? json[0] : json, manquants: [], raison: null };
+  } catch (e) {
+    // Seul un HTTP 400 (un modèle ne couvre pas ce point) justifie d'essayer un modèle à la fois ; un quota
+    // dépassé (429), une panne (5xx) ou le réseau coupé n'y changeraient rien et multiplieraient les requêtes.
+    if (!e || e.statut !== 400) return { element: null, manquants: [], raison: e && e.message ? e.message : String(e) };
+  }
+  const parts = await Promise.all(modelesApi.map(async (api) => {
+    try { return { api, json: await jsonDe(fetchFn, construireUrls([lac], profil, { modeles: [api] })[nom]) }; }
+    catch (e) { return { api, raison: e && e.message ? e.message : String(e) }; }
+  }));
+  const { element, retenus } = fusionnerModeles(parts.filter((p) => p.json));
+  const manquants = modelesApi.filter((a) => !retenus.includes(a));
+  const premiere = parts.find((p) => p.raison);
+  return { element, manquants, raison: premiere ? premiere.raison : 'réponse inexploitable' };
 }
 
 /**
@@ -320,6 +431,9 @@ async function recuperer({ cle, url, dureeMs, fetchFn, cache, maintenant, valide
  * - series : séries du run courant (decalage 0) puis de l'historique (decalage 1 à 7).
  * - historiqueIndisponible : true si R2 a échoué ; la page affiche « tendances indisponibles » et
  *   le script d'alertes n'envoie rien (core.js ne peut pas calculer de tendance).
+ * - Un HTTP 400 de la requête groupée (un spot hors domaine d'un modèle) déclenche un repli : une requête par
+ *   spot, puis par modèle pour un spot refusé. meta.modelesIndisponibles = [{ source, lac, modele }] ; un spot sans
+ *   aucune donnée est dans meta.erreurs (source « courant:<lac> »). Cas normal : une seule requête groupée.
  * Horodatage = instant (ms) où les données ont été obtenues (du cache ou du réseau) ; null si échec.
  * Pour balises, le plus ancien des horodatages des balises obtenues.
  *
@@ -337,34 +451,90 @@ export async function charger({
   const erreurs = [];
   const horodatage = { courant: null, historique: null, balises: null };
   const resultats = {};
-  if (cache && typeof cache.purger === 'function') cache.purger();
+  if (cache && typeof cache.purger === 'function') cache.purger(maintenant);
 
+  const modelesIndisponibles = [];
   const signaler = (source, e) => erreurs.push({ source, message: e && e.message ? e.message : String(e) });
+
+  // Repli après un HTTP 400 de la requête groupée : un point hors domaine d'un modèle la fait échouer
+  // en entier. Un spot à la fois (tous modèles), puis un modèle à la fois pour un spot refusé. Le
+  // résultat, mis en cache sous « <source>:par-spot », est rejoué sans refaire la requête groupée.
+  const normaliserParSpot = (nom, normaliserFn, donnees) => {
+    const gardes = lacs.filter((_, i) => donnees.elements[i]);
+    for (const e of donnees.erreurs) signaler(`${nom}:${e.lac}`, new Error(e.message));
+    if (!gardes.length) throw new Error('aucun spot servi par cette source');
+    const apis = (nom === 'courant' ? MODELES : MODELES_HISTORIQUE);
+    for (const m of donnees.manquants) {
+      const court = apis.find((a) => a.api === m.api);
+      modelesIndisponibles.push({ source: nom, lac: m.lac, modele: court ? court.modele : m.api });
+    }
+    return normaliserFn(donnees.elements.filter(Boolean), gardes, fuseau);
+  };
+  const repliParSpot = async (nom, normaliserFn) => {
+    const apis = (nom === 'courant' ? MODELES : MODELES_HISTORIQUE).map((m) => m.api);
+    const partiels = await Promise.all(lacs.map((lac) => chargerUnSpot(nom, lac, profil, apis, fetchFn)));
+    const donnees = {
+      elements: partiels.map((p) => p.element),
+      manquants: partiels.flatMap((p, i) => (p.element ? p.manquants : []).map((api) => ({ lac: lacs[i].id, api }))),
+      erreurs: partiels.flatMap((p, i) => (p.element ? [] : [{ lac: lacs[i].id, message: p.raison }])),
+    };
+    const valide = normaliserParSpot(nom, normaliserFn, donnees);
+    if (cache) {
+      try { await cache.set(`${nom}:par-spot`, { t: maintenant, url: urls[nom], donnees }); } catch { /* sans cache */ }
+    }
+    return { valide, horodatage: maintenant };
+  };
   const sourceGroupee = async (nom, normaliserFn) => {
     try {
-      const { valide, horodatage: h } = await recuperer({
-        cle: nom, url: urls[nom], dureeMs: DUREES_CACHE_MS[nom], fetchFn, cache, maintenant,
-        valider: (donnees) => normaliserFn(donnees, lacs, fuseau),
-      });
-      resultats[nom] = valide;
-      horodatage[nom] = h;
+      const rejoue = await entreeCache({ cle: `${nom}:par-spot`, url: urls[nom], dureeMs: DUREES_CACHE_MS[nom], cache, maintenant });
+      if (rejoue) {
+        try {
+          resultats[nom] = normaliserParSpot(nom, normaliserFn, rejoue.donnees);
+          horodatage[nom] = rejoue.t;
+          return;
+        } catch { /* entrée inutilisable : réseau */ }
+      }
+      let r;
+      try {
+        r = await recuperer({
+          cle: nom, url: urls[nom], dureeMs: DUREES_CACHE_MS[nom], fetchFn, cache, maintenant,
+          valider: (donnees) => normaliserFn(donnees, lacs, fuseau),
+        });
+      } catch (e) {
+        if (e.statut !== 400) throw e;
+        r = await repliParSpot(nom, normaliserFn);
+      }
+      resultats[nom] = r.valide;
+      horodatage[nom] = r.horodatage;
     } catch (e) { signaler(nom, e); }
   };
 
   const balisesDe = async () => {
     const out = [];
     const anciens = [];
-    await Promise.all(lacs.map(async (lac, i) => {
-      if (!lac.balise || lac.balise.id === undefined || lac.balise.id === null) return;
-      try {
-        const { valide: b, horodatage: h } = await recuperer({
-          cle: `balise:${lac.balise.id}`, url: urlBalise(lac.balise.id), dureeMs: DUREES_CACHE_MS.balise,
-          fetchFn, cache, maintenant, valider: (donnees) => normaliserBalise(donnees, lac.id),
-        });
-        anciens.push(h);
-        if (b) out[i] = b;
-      } catch (e) { signaler(`balise:${lac.id}`, e); }
-    }));
+    // Une requête par identifiant de balise (deux lacs sur la même balise la partagent), à la suite :
+    // la doc OpenWindMap demande de ne pas répéter une requête plus d'une fois par 60 s sans dire si
+    // c'est par balise ou par client (voir docs/meteo-findings.md).
+    const parId = new Map(); // id -> { reponse } | { erreur }
+    for (let i = 0; i < lacs.length; i += 1) {
+      const lac = lacs[i];
+      if (!lac.balise || lac.balise.id === undefined || lac.balise.id === null) continue;
+      const id = lac.balise.id;
+      if (!parId.has(id)) {
+        try {
+          const { donnees, horodatage: h } = await recuperer({
+            cle: `balise:${id}`, url: urlBalise(id), dureeMs: DUREES_CACHE_MS.balise,
+            fetchFn, cache, maintenant,
+          });
+          parId.set(id, { donnees, h });
+        } catch (e) { parId.set(id, { erreur: e }); }
+      }
+      const r = parId.get(id);
+      if (r.erreur) { signaler(`balise:${lac.id}`, r.erreur); continue; }
+      anciens.push(r.h);
+      const b = normaliserBalise(r.donnees, lac.id);
+      if (b) out[i] = b;
+    }
     if (anciens.length) horodatage.balises = Math.min(...anciens);
     return out.filter(Boolean);
   };
@@ -381,7 +551,7 @@ export async function charger({
           series: [...resultats.courant.series],
           soleil: resultats.courant.soleil,
           balises: bal,
-          meta: { horodatage: { ...horodatage }, historiqueIndisponible: false, historiqueEnAttente: true, erreurs: [...erreurs] },
+          meta: { horodatage: { ...horodatage }, historiqueIndisponible: false, historiqueEnAttente: true, erreurs: [...erreurs], modelesIndisponibles: [...modelesIndisponibles] },
         });
       } catch { /* un affichage raté ne doit pas empêcher la suite du chargement */ }
     });
@@ -394,6 +564,257 @@ export async function charger({
     series: [...courant.series, ...historique.series],
     soleil: courant.soleil,
     balises,
-    meta: { horodatage, historiqueIndisponible: !resultats.historique, erreurs },
+    meta: { horodatage, historiqueIndisponible: !resultats.historique, erreurs, modelesIndisponibles },
   };
+}
+
+// ---------------------------------------------------------------- spots personnels : coordonnées
+
+const LONGUEUR_COORDONNEES_MAX = 100;
+const LONGUEUR_LIEN_MAX = 2083;
+const NB = '\\d+(?:[.,]\\d+)?';
+const aNombre = (s) => Number(String(s).replace(',', '.'));
+const coordonneesValides = (lat, lon) => (Number.isFinite(lat) && Number.isFinite(lon)
+  && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 ? { lat, lon } : null);
+
+// « 45.6652, 2.9859 » ou « 45,6652 2,9859 » (virgule décimale séparée par une espace ou un point-virgule).
+function depuisDecimaux(texte) {
+  // « 45,2 » seul est un nombre décimal, pas un couple : ambigu, refusé.
+  if (/^[+-]?\d+,\d+$/.test(texte)) return null;
+  const m = new RegExp(`^([+-]?${NB})\\s*(?:[;,]|\\s)\\s*([+-]?${NB})$`).exec(texte);
+  return m ? coordonneesValides(aNombre(m[1]), aNombre(m[2])) : null;
+}
+
+// Degrés, minutes, secondes avec un point cardinal (N S E W, O = ouest) avant ou après les nombres.
+function depuisDms(texte) {
+  const corps = `(${NB})\\s*[°º˚]?\\s*(?:(${NB})\\s*['′’]\\s*)?(?:(${NB})\\s*(?:"|″|”|''|’’)\\s*)?`;
+  const essais = [
+    { re: new RegExp(`${corps}([NSEWOnsewo])(?![A-Za-z])`, 'g'), lettre: 4, d: 1 },
+    { re: new RegExp(`(?<![A-Za-z])([NSEWOnsewo])\\s*${corps}`, 'g'), lettre: 1, d: 2 },
+  ];
+  for (const { re, lettre, d } of essais) {
+    const trouves = [...texte.matchAll(re)];
+    if (trouves.length !== 2) continue;
+    if (texte.replace(re, '').replace(/[\s,;/]/g, '') !== '') continue; // du texte inattendu
+    let lat = null;
+    let lon = null;
+    let ok = true;
+    for (const m of trouves) {
+      const l = m[lettre].toUpperCase();
+      const deg = aNombre(m[d]);
+      const min = m[d + 1] === undefined ? 0 : aNombre(m[d + 1]);
+      const sec = m[d + 2] === undefined ? 0 : aNombre(m[d + 2]);
+      if (min >= 60 || sec >= 60) { ok = false; break; }
+      const valeur = deg + min / 60 + sec / 3600;
+      if (l === 'N' || l === 'S') {
+        if (lat !== null) ok = false;
+        lat = l === 'S' ? -valeur : valeur;
+      } else {
+        if (lon !== null) ok = false;
+        lon = l === 'W' || l === 'O' ? -valeur : valeur;
+      }
+    }
+    if (ok && lat !== null && lon !== null) return coordonneesValides(lat, lon);
+  }
+  return null;
+}
+
+// Lien Google Maps ou OpenStreetMap (adresse longue) ; les liens courts (maps.app.goo.gl) demandent un
+// appel réseau pour être résolus : non gérés (null).
+function depuisLien(texte) {
+  const h = /^https?:\/\/([^/?#\s]+)/i.exec(texte);
+  if (!h) return null;
+  const hote = h[1].toLowerCase().replace(/:\d+$/, '');
+  const google = /(^|\.)google\.[a-z.]+$/.test(hote);
+  const osm = /(^|\.)(openstreetmap\.org|osm\.org)$/.test(hote);
+  if (!google && !osm) return null;
+  let t = texte;
+  try { t = decodeURIComponent(texte); } catch { /* garde le texte brut */ }
+  const N = '(-?\\d+(?:\\.\\d+)?)';
+  const motifs = [];
+  if (google) {
+    motifs.push(new RegExp(`!3d${N}!4d${N}`)); // le lieu lui-même, avant la vue
+    motifs.push(new RegExp(`@${N},${N}`));
+    motifs.push(new RegExp(`[?&](?:q|ll|query|center|sll|destination|daddr)=\\s*${N}\\s*,\\+?\\s*${N}(?![\\d.])`));
+  } else {
+    motifs.push(new RegExp(`[?&]mlat=${N}&(?:amp;)?mlon=${N}`));
+    motifs.push(new RegExp(`[?&]lat=${N}&(?:amp;)?lon=${N}`));
+    motifs.push(new RegExp(`#map=\\d+(?:\\.\\d+)?/${N}/${N}`));
+  }
+  for (const re of motifs) {
+    const m = re.exec(t);
+    if (m) return coordonneesValides(Number(m[1]), Number(m[2]));
+  }
+  if (osm) {
+    const lat = /[?&]mlat=(-?\d+(?:\.\d+)?)/.exec(t);
+    const lon = /[?&]mlon=(-?\d+(?:\.\d+)?)/.exec(t);
+    if (lat && lon) return coordonneesValides(Number(lat[1]), Number(lon[1]));
+  }
+  return null;
+}
+
+/**
+ * Coordonnées écrites par l'utilisateur -> { lat, lon } ou null. Formats : « 45.6652, 2.9859 »,
+ * « 45,6652 2,9859 », « 45°39'54.7"N 2°59'09.2"E » (et variantes), lien Google Maps ou OpenStreetMap.
+ * Fonction pure ; lat dans [-90, 90], lon dans [-180, 180], sinon null.
+ */
+export function lireCoordonnees(texte) {
+  if (typeof texte !== 'string') return null;
+  const t = texte.trim();
+  if (!t) return null;
+  if (/^https?:\/\//i.test(t)) return t.length <= LONGUEUR_LIEN_MAX ? depuisLien(t) : null;
+  // Des coordonnées tiennent en moins de 100 caractères ; au-delà, l'expression des degrés, minutes et secondes
+  // devient très lente (5 000 chiffres collés : plus d'une minute de gel de la page).
+  if (t.length > LONGUEUR_COORDONNEES_MAX) return null;
+  return depuisDecimaux(t) || depuisDms(t);
+}
+
+// ---------------------------------------------------------------- spots personnels : recherche de lieu
+
+const URL_NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+export const DELAI_NOMINATIM_MS = 1000; // politique OSMF : 1 requête/s au plus
+const DUREE_CACHE_LIEUX_MS = 30 * 86400000;
+const MAX_RESULTATS_LIEUX = 8;
+
+let chaineNominatim = Promise.resolve();
+let dernierDepartNominatim = 0;
+// File d'attente : deux départs de requête Nominatim sont toujours espacés d'au moins 1 s.
+function espacerNominatim() {
+  const p = chaineNominatim.then(async () => {
+    const attente = dernierDepartNominatim + DELAI_NOMINATIM_MS - Date.now();
+    if (attente > 0) await new Promise((resolve) => setTimeout(resolve, attente));
+    dernierDepartNominatim = Date.now();
+  });
+  chaineNominatim = p.catch(() => {});
+  return p;
+}
+
+// Résultats Nominatim (jsonv2) -> [{ nom, detail, lat, lon, type, source }], plans d'eau en tête.
+function normaliserLieux(json) {
+  if (!Array.isArray(json)) throw new Error('réponse de recherche inattendue');
+  const lieux = [];
+  for (const r of json) {
+    const lat = Number(r && r.lat);
+    const lon = Number(r && r.lon);
+    if (!coordonneesValides(lat, lon)) continue;
+    const affiche = typeof r.display_name === 'string' ? r.display_name : '';
+    const nom = (typeof r.name === 'string' && r.name) || affiche.split(',')[0].trim();
+    if (!nom) continue;
+    const detail = affiche.startsWith(`${nom}, `) ? affiche.slice(nom.length + 2) : affiche;
+    const eau = r.category === 'water' || r.category === 'natural';
+    lieux.push({ lieu: { nom, detail, lat, lon, type: typeof r.type === 'string' ? r.type : '', source: 'osm' }, eau });
+  }
+  return [...lieux.filter((l) => l.eau), ...lieux.filter((l) => !l.eau)].map((l) => l.lieu);
+}
+
+/**
+ * Recherche d'un lieu par son nom (Nominatim, OpenStreetMap). À appeler sur une action de l'utilisateur
+ * (bouton), jamais à la frappe. 1 requête/s au plus ; résultats en cache 30 jours (clé : texte en minuscules,
+ * espaces réduits). options : { fetchFn, cache, pays (countrycodes, ex. 'fr'), maintenant }.
+ * Retour : [{ nom, detail, lat, lon, type, source: 'osm' }]. Échec : Error au message explicite.
+ */
+export async function chercherLieu(texte, {
+  fetchFn = globalThis.fetch, cache = null, pays = null, maintenant = Date.now(),
+} = {}) {
+  const q = String(texte || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (q.length < 2) return [];
+  const params = new URLSearchParams({ q, format: 'jsonv2', limit: String(MAX_RESULTATS_LIEUX), 'accept-language': 'fr' });
+  if (pays) params.set('countrycodes', String(pays).toLowerCase());
+  const url = `${URL_NOMINATIM}?${params}`;
+  const cle = `lieu:${q}${pays ? `:${String(pays).toLowerCase()}` : ''}`;
+  const entree = await entreeCache({ cle, url, dureeMs: DUREE_CACHE_LIEUX_MS, cache, maintenant });
+  if (entree) {
+    try { return normaliserLieux(entree.donnees); } catch { /* entrée inutilisable : réseau */ }
+  }
+  let donnees;
+  try {
+    await espacerNominatim();
+    donnees = await jsonDe(fetchFn, url);
+  } catch (e) {
+    throw new Error(`Recherche de lieu impossible (${e && e.message ? e.message : e})`);
+  }
+  const lieux = normaliserLieux(donnees);
+  if (cache) {
+    try { await cache.set(cle, { t: maintenant, url, donnees }); } catch { /* sans cache */ }
+  }
+  return lieux;
+}
+
+// ---------------------------------------------------------------- spots personnels : balises proches
+
+const URL_BALISES = 'https://api.openwindmap.org/v1/live-with-meta/all';
+const DUREE_CACHE_BALISES_MS = 6 * 3600000;
+const INTERVALLE_BALISES_MS = 60000; // doc OpenWindMap : pas plus d'une requête par minute
+const RAYON_TERRE_KM = 6371;
+let dernierChargementBalises = { t: -Infinity, liste: null };
+
+/** Remet à zéro la mémoire de la liste des balises (essais). */
+export function reinitialiserBalises() { dernierChargementBalises = { t: -Infinity, liste: null }; }
+
+/** Distance à vol d'oiseau en km (haversine). */
+export function distanceKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+  return 2 * RAYON_TERRE_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+// Réponse live-with-meta/all ({ data: [...] }) -> liste compacte (la réponse brute fait ~650 Ko).
+function compacterBalises(json) {
+  const data = json && json.data;
+  if (!Array.isArray(data)) throw new Error('liste des balises inattendue');
+  const liste = [];
+  for (const s of data) {
+    const lat = Number(s && s.location && s.location.latitude);
+    const lon = Number(s && s.location && s.location.longitude);
+    if (!s || s.id === undefined || s.id === null || !coordonneesValides(lat, lon)) continue;
+    const t = Date.parse(s.measurements && s.measurements.date);
+    liste.push({
+      id: s.id,
+      nom: (s.meta && s.meta.name) || `Balise ${s.id}`,
+      description: (s.meta && s.meta.description) || '',
+      lat,
+      lon,
+      active: !!(s.status && s.status.state === 'on'),
+      derniereMesure: Number.isFinite(t) ? t : null,
+    });
+  }
+  return liste;
+}
+
+/**
+ * Balises OpenWindMap à moins de `rayonKm` d'un point (profil : balise.rayon_max_km), de la plus proche à la plus
+ * lointaine : [{ id, nom, description, distanceKm, active, derniereMesure (ms | null) }]. La liste complète est
+ * chargée côté navigateur (cache 6 h, 1 requête/60 s au plus). Échec réseau : Error explicite.
+ */
+export async function balisesProches(lat, lon, {
+  fetchFn = globalThis.fetch, cache = null, rayonKm, maintenant = Date.now(),
+} = {}) {
+  if (!coordonneesValides(lat, lon)) throw new Error('coordonnées invalides');
+  if (!Number.isFinite(rayonKm) || rayonKm <= 0) throw new Error('rayonKm invalide (profil.balise.rayon_max_km)');
+  let liste = null;
+  const entree = await entreeCache({ cle: 'balises:liste', url: URL_BALISES, dureeMs: DUREE_CACHE_BALISES_MS, cache, maintenant });
+  if (entree && Array.isArray(entree.donnees)) liste = entree.donnees;
+  if (!liste && dernierChargementBalises.liste
+    && maintenant - dernierChargementBalises.t >= 0 && maintenant - dernierChargementBalises.t < INTERVALLE_BALISES_MS) {
+    liste = dernierChargementBalises.liste;
+  }
+  if (!liste) {
+    try {
+      liste = compacterBalises(await jsonDe(fetchFn, URL_BALISES));
+    } catch (e) {
+      throw new Error(`Liste des balises indisponible (${e && e.message ? e.message : e})`);
+    }
+    dernierChargementBalises = { t: maintenant, liste };
+    if (cache) {
+      try { await cache.set('balises:liste', { t: maintenant, url: URL_BALISES, donnees: liste }); } catch { /* sans cache */ }
+    }
+  }
+  return liste
+    .map((s) => ({
+      id: s.id, nom: s.nom, description: s.description, distanceKm: distanceKm(lat, lon, s.lat, s.lon),
+      active: s.active, derniereMesure: s.derniereMesure,
+    }))
+    .filter((s) => s.distanceKm <= rayonKm)
+    .sort((a, b) => a.distanceKm - b.distanceKm);
 }
