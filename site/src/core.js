@@ -479,6 +479,114 @@ export function analyserModeles(seriesLac, jour, ctx) {
   });
 }
 
+// ---------------------------------------------------------------- convergence des modèles
+
+/**
+ * Vent moyen d'une série sur une plage horaire d'un jour : heures locales `debutH` incluse à `finH` exclue
+ * (10 à 14 = 10 h, 11 h, 12 h, 13 h, donc « 10 h-14 h »). Une heure absente ou au vent null rend la plage
+ * indisponible (null) : jamais de valeur estimée. Le soleil et l'orage ne comptent pas ici (on compare des prévisions).
+ */
+export function ventSurPlage(serie, jour, debutH, finH, ctx) {
+  if (!serie || !Array.isArray(serie.heures)) return null;
+  if (!Number.isInteger(debutH) || !Number.isInteger(finH) || debutH < 0 || finH > 24 || finH <= debutH) return null;
+  const fuseau = ctx.profil.fuseau;
+  const valeurs = new Map();
+  for (const h of serie.heures) {
+    if (jourLocal(h.t, fuseau) !== jour) continue;
+    const hl = heureLocale(h.t, fuseau);
+    if (hl < debutH || hl >= finH) continue;
+    if (!estNombre(h.vent)) return null;
+    if (!valeurs.has(hl)) valeurs.set(hl, []);
+    valeurs.get(hl).push(h.vent);
+  }
+  for (let hl = debutH; hl < finH; hl++) if (!valeurs.has(hl)) return null;
+  return moyenne([...valeurs.values()].flat());
+}
+
+const mediane = (xs) => {
+  const t = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(t.length / 2);
+  return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
+};
+
+/**
+ * Convergence des modèles pour un jour visé et une plage horaire : pour chaque modèle, le vent moyen prévu sur la
+ * plage, selon le jour où la prévision a été faite. j = 0 : prévision du jour même (run courant) ; j = 1 : faite hier...
+ * Pour un jour J+k, le décalage N de l'historique vaut k + j : un décalage N <= k recopie le run courant (API
+ * Previous Runs) et n'entre jamais ici. Un point absent n'est pas listé (jamais interpolé).
+ * Résultat : { jour, k, debutH, finH, joursMax, disponibleLe, modeles:[{ modele, points:[{ j, decalage, vent }] }] (j croissant),
+ *   lecture, evolution, accord }.
+ * - `lecture` : { sens:'resserre'|'ecarte'|'stable', de, ecartDe, ecartVers, nb } ou null. Compare l'écart (plus haut
+ *   moins plus bas) entre les modèles qui ont une prévision à la fois à j = 0 et au j le plus ancien où au moins deux d'entre
+ *   eux en ont une ; seuil : affichage.convergence_ecart_nd.
+ * - `evolution` : { sens:'monte'|'baisse'|'stable', de, ventDe, ventVers, nb } ou null. Vent moyen des modèles présents
+ *   à j = 0 et au j le plus ancien où l'un d'eux a une prévision ; seuil : tendance.seuil_nd_par_jour (écart total).
+ * - `accord` (aujourd'hui, j = 0) : { groupe:{ nb, min, max }, isoles:[{ modele, vent }] } ou null. Un modèle est isolé
+ *   quand son vent s'écarte de plus de affichage.ecart_isole_nd de la médiane des autres (au moins 3 modèles).
+ * - `disponibleLe` : premier jour (AAAA-MM-JJ) où ce jour aura au moins une prévision passée archivée, ou null si
+ *   aucun historique n'est chargé (décalage maximal 0).
+ */
+export function convergence(seriesLac, jour, debutH, finH, ctx) {
+  const { profil, maintenant } = ctx;
+  const k = ecartJours(jourLocal(maintenant, profil.fuseau), jour);
+  const modeles = profil.previsions.modeles.map((modele) => {
+    const points = [];
+    if (k >= 0) {
+      for (const s of seriesLac) {
+        if (s.modele !== modele) continue;
+        const n = s.decalage ?? 0;
+        if (n !== 0 && n <= k) continue;
+        const vent = ventSurPlage(s, jour, debutH, finH, ctx);
+        if (vent !== null) points.push({ j: n === 0 ? 0 : n - k, decalage: n, vent });
+      }
+    }
+    points.sort((a, b) => a.j - b.j);
+    return { modele, points };
+  });
+  const joursMax = Math.max(0, ...modeles.flatMap((m) => m.points.map((p) => p.j)));
+  const decalageMax = Math.max(0, ...seriesLac.map((x) => x.decalage ?? 0));
+  const disponibleLe = decalageMax >= 1 ? ajouterJours(jour, -(decalageMax - 1)) : null;
+
+  const vent = (m, j) => { const p = m.points.find((x) => x.j === j); return p ? p.vent : null; };
+  const ecart = (ms, j) => { const v = ms.map((m) => vent(m, j)); return Math.max(...v) - Math.min(...v); };
+  const aujourdhui = modeles.filter((m) => vent(m, 0) !== null);
+
+  let lecture = null;
+  for (let j = joursMax; j >= 1 && !lecture; j--) {
+    const communs = aujourdhui.filter((m) => vent(m, j) !== null);
+    if (communs.length < 2) continue;
+    const ecartDe = ecart(communs, j);
+    const ecartVers = ecart(communs, 0);
+    const seuil = profil.affichage.convergence_ecart_nd;
+    const diff = ecartDe - ecartVers;
+    const sens = diff >= seuil ? 'resserre' : diff <= -seuil ? 'ecarte' : 'stable';
+    lecture = { sens, de: j, ecartDe, ecartVers, nb: communs.length };
+  }
+
+  let evolution = null;
+  for (let j = joursMax; j >= 1 && !evolution; j--) {
+    const communs = aujourdhui.filter((m) => vent(m, j) !== null);
+    if (!communs.length) continue;
+    const ventDe = moyenne(communs.map((m) => vent(m, j)));
+    const ventVers = moyenne(communs.map((m) => vent(m, 0)));
+    const diff = ventVers - ventDe;
+    const seuil = profil.tendance.seuil_nd_par_jour;
+    evolution = { sens: diff >= seuil ? 'monte' : diff <= -seuil ? 'baisse' : 'stable', de: j, ventDe, ventVers, nb: communs.length };
+  }
+
+  let accord = null;
+  if (aujourdhui.length) {
+    const v0 = aujourdhui.map((m) => ({ modele: m.modele, vent: vent(m, 0) }));
+    let isoles = aujourdhui.length >= 3
+      ? v0.filter((x) => Math.abs(x.vent - mediane(v0.filter((y) => y !== x).map((y) => y.vent))) > profil.affichage.ecart_isole_nd)
+      : [];
+    if (isoles.length === v0.length) isoles = []; // deux camps égaux : personne n'est « à l'écart »
+    const reste = v0.filter((x) => !isoles.includes(x)).map((x) => x.vent);
+    accord = { groupe: { nb: reste.length, min: Math.min(...reste), max: Math.max(...reste) }, isoles };
+  }
+  return { jour, k, debutH, finH, joursMax, disponibleLe, modeles, lecture, evolution, accord };
+}
+
 // ---------------------------------------------------------------- statut d'un jour
 
 // Verdict de la balise sur un créneau : ne compte que si sa mesure tombe dans le créneau.
@@ -759,7 +867,7 @@ export function validerConfig(profil, lacs) {
     if (!Number.isInteger(st[k]) || st[k] < 1) e.push(`statuts.${k} invalide`);
   }
   const af = profil.affichage || {};
-  for (const k of ['proche_haut_aile_nd', 'ecart_confortable_nd', 'age_donnees_max_h']) {
+  for (const k of ['proche_haut_aile_nd', 'ecart_confortable_nd', 'age_donnees_max_h', 'convergence_ecart_nd', 'ecart_isole_nd']) {
     if (!positif(af[k])) e.push(`affichage.${k} invalide`);
   }
   const td = profil.tendance || {};

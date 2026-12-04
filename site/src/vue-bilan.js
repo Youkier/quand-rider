@@ -35,7 +35,7 @@ function carteHeros(e, c) {
     h('span', { class: 'heros-bas' },
       h('span', { class: 'heros-precision' }, precisionStatut(c.statut),
         sens ? [' · ', fleche(sens, { decorative: true }), ` ${libelleTendance(sens)}`] : null),
-      h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›')));
+      h('span', { class: 'voir-detail', 'aria-hidden': 'true' }, 'Voir le détail ›')));
 }
 
 /** Nombre de jours réellement couverts par au moins un modèle (aujourd'hui compris). */
@@ -86,17 +86,22 @@ function sansHeros(e) {
 // ---------------------------------------------------------------- prochains bons plans
 
 /** Une meilleure option par jour (même ordre que la recommandation de core.js), hors celle de la carte héros. */
+/** La meilleure option d'un jour (même ordre que la recommandation de core.js), ou null ; `sauf` : case à écarter. */
+function meilleurDuJour(e, jour, sauf = null) {
+  const bilanJour = {
+    ...e.bilan,
+    lacs: e.bilan.lacs.map((l) => ({
+      ...l, cases: l.cases.filter((c) => c.jour === jour && !(sauf && c.lac === sauf.lac && c.jour === sauf.jour)),
+    })),
+  };
+  return recommander(bilanJour, e.profil).principal;
+}
+
 function bonsPlans(e) {
   const principal = e.reco.principal;
   const lignes = [];
   for (const jour of e.bilan.jours.slice(1)) {
-    const bilanJour = {
-      ...e.bilan,
-      lacs: e.bilan.lacs.map((l) => ({
-        ...l, cases: l.cases.filter((c) => c.jour === jour && !(principal && c.lac === principal.lac && c.jour === principal.jour)),
-      })),
-    };
-    const meilleure = recommander(bilanJour, e.profil).principal;
+    const meilleure = meilleurDuJour(e, jour, principal);
     if (meilleure) lignes.push(meilleure);
     if (lignes.length >= 5) break;
   }
@@ -108,10 +113,12 @@ function ligneBonPlan(e, c) {
   return h('li', {}, e.a(e.hrefDetail(c.lac, c.jour), { class: `ligne-plan ligne-plan--${c.statut}`, 'aria-label': nomAccessible(e, c) },
     badge(c.statut),
     h('span', { class: 'plan-texte' }, h('strong', {}, jourCourt(c.jour)), ` ${nomLac(e, c.lac)}`,
+      c.creneau ? h('span', { class: 'plan-heures' }, `${plageTexte(c.creneau, e.profil.fuseau)} · ${ligneVent(e, c).vent}`) : null,
       typeof e.profil.temps_route_min[c.lac] === 'number'
         ? h('span', { class: 'plan-route' }, `${formatDuree(e.profil.temps_route_min[c.lac])} de route`) : null),
     aile(e, c),
-    fleche(sens, { decorative: true }) || h('span', { class: 'fleche-vide' })));
+    fleche(sens, { decorative: true }) || h('span', { class: 'fleche-vide' }),
+    h('span', { class: 'voir-detail voir-detail--ligne', 'aria-hidden': 'true' }, 'Voir le détail ›')));
 }
 
 function sectionBonsPlans(e) {
@@ -120,6 +127,44 @@ function sectionBonsPlans(e) {
   return h('section', { 'aria-labelledby': 'titre-plans' },
     h('h2', { id: 'titre-plans' }, 'Les prochains bons plans'),
     h('ul', { class: 'liste-plans' }, lignes.map((c) => ligneBonPlan(e, c))));
+}
+
+// ---------------------------------------------------------------- rangée de jours
+
+/** Un jour par pastille : ouvre le détail du meilleur lac de ce jour (sans créneau : du premier lac). */
+function rangeeJours(e) {
+  const premier = e.bilan.lacs[0];
+  if (!premier) return null;
+  const puces = e.bilan.jours.map((jour, i) => {
+    const meilleure = meilleurDuJour(e, jour);
+    const c = meilleure || premier.cases.find((x) => x.jour === jour);
+    const [sem, num] = jourCourt(jour).split(' ');
+    const statut = meilleure ? libelleStatut(c.statut) : 'aucun créneau';
+    const court = nomLac(e, c.lac).replace(/\s*\(.*\)/, '');
+    return h('li', {}, e.a(e.hrefDetail(c.lac, jour), {
+      class: `puce-jour${i === 0 ? ' puce-jour--auj' : ''}${meilleure ? ` puce-jour--${c.statut}` : ''}`,
+      'aria-label': `${jourLong(jour)}, ${statut}, ${nomLac(e, c.lac)}`,
+    },
+    h('span', { class: 'puce-sem' }, i === 0 ? 'auj.' : sem, ' ', num),
+    meilleure ? formeStatut(c.statut) : h('span', { class: 'puce-vide' }, '–'),
+    h('span', { class: 'puce-lac' }, court)));
+  });
+  const defilement = h('ul', { class: 'rangee-jours' }, puces);
+  const cadre = h('div', { class: 'tableau-cadre' }, defilement);
+  const maj = () => cadre.classList.toggle('fin', defilement.scrollLeft + defilement.clientWidth >= defilement.scrollWidth - 2);
+  defilement.addEventListener('scroll', maj, { passive: true });
+  requestAnimationFrame(maj);
+  return h('section', { 'aria-labelledby': 'titre-jours' },
+    h('h2', { id: 'titre-jours' }, "Voir le détail d'un autre jour"),
+    cadre);
+}
+
+/** Une ligne de légende : formes des statuts et flèches de tendance. */
+function legendeLigne() {
+  return h('p', { class: 'legende-ligne' },
+    ['go', 'probable', 'possible', 'doute'].map((st) => h('span', { class: 'legende-item' }, formeStatut(st, 14), ` ${libelleStatut(st)}`)),
+    h('span', { class: 'legende-sep', 'aria-hidden': 'true' }, '·'),
+    ['hausse', 'stable', 'baisse'].map((sens) => h('span', { class: 'legende-item' }, fleche(sens, { decorative: true }), ` ${libelleTendance(sens)}`)));
 }
 
 // ---------------------------------------------------------------- tableau
@@ -193,7 +238,9 @@ export function vueBilan(e) {
     h('section', { 'aria-labelledby': 'titre-reco' },
       h('h2', { id: 'titre-reco', tabindex: '-1' }, 'Meilleur créneau'),
       principal ? carteHeros(e, principal) : sansHeros(e)),
+    rangeeJours(e) || '',
     sectionBonsPlans(e) || '',
+    legendeLigne(),
     sectionTableau(e),
     lignesMaj(e));
   return frag;

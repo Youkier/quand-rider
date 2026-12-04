@@ -2,7 +2,7 @@
 // Les seuils d'affichage (profile.json, section « affichage ») ne changent aucun statut : ils servent seulement
 // à choisir une pastille, la couleur de la date des données et l'avertissement « proche du haut ».
 
-import { formatNombre } from './texte.js';
+import { formatNombre, formatIntervalle } from './texte.js';
 
 /** Série d'un lac pour un modèle et un décalage (0 = run courant), ou null. */
 export function serieDe(series, lacId, modele, decalage = 0) {
@@ -89,4 +89,118 @@ export function alerteAile(creneau, profil) {
     texte: proche ? `Proche du haut de la ${nom} (max ${maxi} nd)${raf}`
       : `Rafales au-dessus du maximum de la ${nom} (${maxi} nd) : jusqu'à ${formatNombre(rafales)} nd`,
   };
+}
+
+// ---------------------------------------------------------------- ligne d'aile, heures regroupées
+
+const HEURE = 3600000;
+const plageAile = (a) => `${formatNombre(a.vent_min_nd, 1)}–${formatNombre(a.vent_max_nd, 1)} nd`;
+
+/**
+ * Ligne d'aile d'un créneau, tirée du profil : « Aile 7 m (12–18 nd) · rafales jusqu'à 21 nd, au-dessus de sa plage ·
+ * la 5 m couvre 18–25 nd ». Aucun conseil : la comparaison des rafales à la plage de l'aile et le rappel des autres
+ * ailes qui couvrent ces rafales. Pas d'aile : null.
+ */
+export function ligneAile(creneau, profil) {
+  if (!creneau || !Array.isArray(creneau.heures)) return null;
+  const ids = [];
+  for (const e of creneau.heures) if (e.aile !== null && !ids.includes(e.aile)) ids.push(e.aile);
+  const utilisees = ids.map((id) => profil.ailes.find((a) => a.id === id)).filter(Boolean);
+  if (!utilisees.length) return null;
+  const parts = [`${utilisees.length > 1 ? 'Ailes' : 'Aile'} ${utilisees.map((a) => `${nomAile(profil, a.id)} (${plageAile(a)})`).join(' puis ')}`];
+  const rafs = nombres(creneau.heures.map((e) => e.rafales));
+  if (!rafs.length) parts.push('rafales indisponibles');
+  else {
+    const rafales = Math.max(...rafs);
+    const maxi = Math.max(...utilisees.map((a) => a.vent_max_nd));
+    const dessus = rafales > maxi;
+    const sa = utilisees.length > 1 ? 'la plage' : 'sa plage';
+    parts.push(`rafales jusqu'à ${formatNombre(rafales)} nd, ${dessus ? `au-dessus de ${sa}` : `dans ${sa}`}`);
+    if (dessus) {
+      const autres = profil.ailes.filter((a) => !ids.includes(a.id) && a.vent_min_nd <= rafales && rafales <= a.vent_max_nd);
+      for (const a of autres) parts.push(`la ${nomAile(profil, a.id)} couvre ${plageAile(a)}`);
+    }
+  }
+  return parts.join(' · ');
+}
+
+const MOT_RAISON = { 'vent trop faible': 'trop faible', 'vent hors plage': 'trop fort', 'direction hors secteur': 'hors secteur' };
+
+/** Mots courts d'une heure non navigable : « trop faible », « trop fort », « hors secteur » (vide si autre raison). */
+export function motsRaisons(ev) {
+  return ev.raisons.map((r) => MOT_RAISON[r]).filter(Boolean);
+}
+
+/**
+ * Regroupe les heures consécutives de même état (créneau d'une aile, navigable mais trop court, orage, indisponible,
+ * mêmes raisons de refus). `creneau` = celui à surligner (ou null). Groupe : { type, aile, mots, debut, fin (ms),
+ * heures, ventMin, ventMax, rafMin, rafMax, dir }.
+ */
+export function grouperHeures(evaluations, creneau) {
+  const dedans = (t) => !!creneau && t >= creneau.debut && t < creneau.fin;
+  const groupes = [];
+  for (const ev of evaluations) {
+    let type;
+    let mots = [];
+    if (ev.orage) type = 'orage';
+    else if (ev.etat === 'indisponible') type = 'indisponible';
+    else if (ev.etat === 'navigable') type = dedans(ev.t) ? 'creneau' : 'court';
+    else { type = 'hors'; mots = motsRaisons(ev); }
+    const cle = `${type}|${ev.aile}|${mots.join('+')}`;
+    const g = groupes[groupes.length - 1];
+    if (g && g.cle === cle && ev.t === g.fin) { g.heures.push(ev); g.fin = ev.t + HEURE; }
+    else groupes.push({ cle, type, aile: ev.aile, mots, debut: ev.t, fin: ev.t + HEURE, heures: [ev] });
+  }
+  for (const g of groupes) {
+    const vs = nombres(g.heures.map((e) => e.vent));
+    const rs = nombres(g.heures.map((e) => e.rafales));
+    g.ventMin = vs.length ? Math.min(...vs) : null;
+    g.ventMax = vs.length ? Math.max(...vs) : null;
+    g.rafMin = rs.length ? Math.min(...rs) : null;
+    g.rafMax = rs.length ? Math.max(...rs) : null;
+    g.dir = dirMoyenne(g.heures.map((e) => e.dir));
+    delete g.cle;
+  }
+  return groupes;
+}
+
+/** Pourquoi il n'y a aucun créneau, en vent : « 9–10 nd, trop faible » (heures de jour évaluées) ; rien à dire : null. */
+export function resumeAucun(evaluations, profil) {
+  const hs = evaluations.filter((e) => e.etat !== 'indisponible' || e.vent !== null);
+  const vs = nombres(hs.map((e) => e.vent));
+  if (!vs.length) return null;
+  // Une heure d'orage ne doit jamais disparaître du résumé : elle compte comme raison « orage ».
+  const listes = hs.filter((e) => e.vent !== null).map((e) => (e.orage ? ['orage'] : motsRaisons(e)));
+  const uniques = [...new Set(listes.map((l) => l.join(' et ')))];
+  let mots;
+  if (uniques.length === 1 && uniques[0]) mots = uniques[0];
+  else {
+    const tous = [...new Set(listes.flat())];
+    mots = tous.length ? tous.join(' ou ') : 'hors plage';
+  }
+  return `${intervalleVent(Math.min(...vs), Math.max(...vs), profil)}, ${mots}`;
+}
+
+// ---------------------------------------------------------------- vent affiché sans contredire l'état
+
+/**
+ * Texte d'un vent en nœuds. Arrondi à l'entier, sauf si l'arrondi tombe sur une borne de plage d'aile alors que la valeur
+ * n'y est pas (11,6 arrondi à 12 = le minimum d'une aile, mais « trop faible ») : on ajoute alors des décimales.
+ */
+export function ventTexte(v, profil) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 'indisponible';
+  const bornes = profil.ailes.flatMap((a) => [a.vent_min_nd, a.vent_max_nd]);
+  for (const d of [0, 1, 2]) {
+    const r = Number(v.toFixed(d));
+    if (r === v || !bornes.includes(r)) return formatNombre(v, d);
+  }
+  return formatNombre(v, 2);
+}
+
+/** Intervalle « 12–13 nd » (une seule valeur si les deux bornes affichées sont égales), avec la règle de ventTexte. */
+export function intervalleVent(min, max, profil, unite = 'nd') {
+  if (typeof min !== 'number' || typeof max !== 'number') return 'indisponible';
+  const a = ventTexte(min, profil);
+  const b = ventTexte(max, profil);
+  return a === b ? `${a} ${unite}` : `${a}–${b} ${unite}`;
 }

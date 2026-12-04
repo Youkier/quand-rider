@@ -5,7 +5,7 @@ import {
   lienProfond, lireLienProfond, jourValide, libelleStatut, LIBELLES_STATUT, definitionStatut, formatModele,
   formatModeleCourt, formatModeleResolution, resolutionModele, descriptionModele, libelleTendance, symboleTendance, precisionStatut, formatMarge,
   formatNombre, formatValeur, formatIntervalle, formatDuree, formatHeure, formatHeureMinute,
-  formatPlage, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
+  formatPlage, distanceJour, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
 } from '../site/src/texte.js';
 import { FUSEAU, ts } from './aide.mjs';
 
@@ -134,4 +134,12 @@ test('direction : 16 points, ouest = O, modulo 360, manquante = « indisponible 
   assert.equal(formatDirection(-90), 'O');
   assert.equal(formatDirection(11.25), 'NNE');
   assert.equal(formatDirection(null), 'indisponible');
+});
+
+test("distanceJour : aujourd'hui, demain, dans N jours", () => {
+  assert.equal(distanceJour('2026-12-04', '2026-12-04'), "aujourd'hui");
+  assert.equal(distanceJour('2026-12-05', '2026-12-04'), 'demain');
+  assert.equal(distanceJour('2026-12-12', '2026-12-04'), 'dans 8 jours');
+  assert.equal(distanceJour('2026-12-03', '2026-12-04'), 'hier');
+  assert.equal(distanceJour('2026-12-01', '2026-12-04'), 'il y a 3 jours');
 });

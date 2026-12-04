@@ -224,6 +224,91 @@ Appels réels vers 20 h UTC, 6 lacs de `lakes.json`, `wind_speed_unit=kn`, `time
 
 **R1 à 11 jours** (`forecast_days` = `previsions.portee_jours` = 11, J à J+10 inclus ; appel du 2026-12-03 ~20 h UTC, 6 lacs) : coût **37,8** (inchangé par rapport à 10 jours), 387 626 octets, 264 heures. Heures de jour de J+10 (2026-12-13, 9 h de jour), vent et direction connus, Aydat : ECMWF IFS 9/9, GFS seamless 9/9, **GEM 5/9** (dernière valeur 12-13 12 h UTC), ICON global 0/9 (fin 12-11), ICON-EU 0/9 (12-08), ARPEGE 0/9 (12-07), AROME 0/9 (12-05). Seuls ECMWF IFS et GFS couvrent J+10 entièrement ; la fin de GEM varie avec l'heure de l'appel.
 
+## 2026-12-04 – Commentaire d'analyse : pression au niveau de la mer, disponibilité, coût, règles proposées
+
+Appels réels du 2026-12-04 (matin, Aydat 45.6667/2.9822, altitude du modèle 864 m, `timeformat=unixtime`, `wind_speed_unit=kn`) ; coûts par `X-RateLimit-Cost` avec les 6 lacs de `lakes.json`. Doc : https://open-meteo.com/en/docs/meteofrance-api (lue le 2026-12-04) : `pressure_msl` / `surface_pressure` = « Atmospheric air pressure reduced to mean sea level (msl) or pressure at surface », hPa, instantané ; `cloud_cover` = « Total cloud cover as an area fraction », %. Elle ne dit pas quels modèles Météo-France les fournissent.
+
+### Disponibilité de `pressure_msl` (R1, 7 modèles, 11 jours, dernière valeur non nulle)
+
+| Modèle | `pressure_msl`, `surface_pressure`, `cloud_cover` | Fin constatée | Previous Runs `pressure_msl_previous_dayN` |
+|---|---|---|---|
+| `meteofrance_arome_france_hd` | **absents (0 valeur sur 264)**, aussi en appel isolé et sur `/v1/meteofrance` ; la température du même appel est remplie | – | vide (day1 à day7) |
+| `meteofrance_arpege_europe` | oui | 12-08 06 h UTC (~+3,9 j) | day1 à day3 |
+| `icon_eu` | oui | 12-09 00 h UTC (~+4,6 j) | day1 à day4 |
+| `icon_global` | oui | 12-11 12 h UTC (~+7,1 j) | day1 à day6 |
+| `gem_global` | oui | 12-14 00 h UTC (~+9,6 j) | day1 à day7 |
+| `ecmwf_ifs` | oui | 12-14 23 h UTC (fin de la demande, 11 j) | day1 à day7 |
+| `gfs_seamless` | oui | 12-14 23 h UTC (fin de la demande, 11 j) | day1 à day7 |
+
+- Les trois variables ont exactement la même couverture pour chaque modèle. **Aucune pression ni nébulosité pour AROME HD** ; `meteofrance_arome_france` (non HD) les fournit (48 valeurs sur 48 en appel de 2 jours), mais ce modèle n'est pas utilisé dans le projet. Pour J à J+3, la pression vient donc d'ARPEGE (puis ICON-EU, etc.).
+- Les décalages `previous_dayN` ont la portée habituelle de chaque modèle (identique au constat du 2026-12-03). Même piège : un décalage N ≤ k recopie le run courant (voir l'entrée du 2026-12-03).
+- `surface_pressure` est inutilisable ici : elle dépend de l'altitude (Aydat : ECMWF 931,6 hPa contre 1033,0 hPa au niveau de la mer le même instant). **Utiliser `pressure_msl`.** Écart entre lacs, même instant, ECMWF IFS : 1034,0 à 1036,2 hPa (6 lacs, altitudes 248 à 947 m) ; GFS 1034,8 à 1035,7 : au plus ~2 hPa, donc **un seul point suffit pour la pression**.
+- `pressure_msl` suit le pas du modèle puis est interpolée à l'heure (voir 2026-12-03) : ECMWF IFS horaire jusqu'à 90 h, 3 h jusqu'à 144 h, 6 h au-delà. Une tendance sur 3 h n'a donc de sens que jusqu'à ~J+3 ; au-delà, seule la tendance sur 24 h est fiable (déduction de la doc du 2026-12-03, non mesurée sur la pression).
+- `past_days=1` accepté : permet la valeur de la veille 12 h pour la tendance sur 24 h du jour J (sinon les heures du matin n'ont pas de t − 24 h).
+
+### Coût (`X-RateLimit-Cost`, 6 lacs)
+
+| Requête | Coût | Poids brut |
+|---|---|---|
+| R1 actuelle (7 modèles, 7 variables, `daily`, 11 jours) | 37,8 | 390 025 o |
+| R1 + `pressure_msl` | **42,0** (+4,2) | 462 441 o (+72 Ko) |
+| R1 + `pressure_msl` + `cloud_cover` | 46,2 (+8,4) | 505 766 o |
+| R2 actuelle (6 modèles, vent + direction `previous_day1..7`, 7 jours) | 50,4 | 410 945 o |
+| R2 + `pressure_msl_previous_day1..7` | 75,6 (+25,2) | 709 924 o |
+| R2 + `pressure_msl_previous_day1..3` | 61,2 (+10,8) | 543 931 o |
+| **R3 : 1 point (Aydat), 6 modèles sans AROME, `pressure_msl`, 11 jours** (+ `past_days=1`) | **1,0** | 13 776 o (15 047 avec `past_days=1`) |
+| R3 pour les 6 lacs, `past_days=1` | 6,0 | 90 398 o |
+
+Recommandation : requête R3 à part (1 point, `pressure_msl` seule, `past_days=1`, cache 3 h) = coût 1,0 contre +4,2 dans R1 ; pas de pression dans R2 (l'évolution de la prévision de pression n'est pas nécessaire aux règles ci-dessous). `cloud_cover` : non retenue en v1 (+4,2, modèles très divergents d'un jour à l'autre, par exemple 0 à 51 % le 12-05 ; la pluie de R1 suffit). Écart à la règle « une requête groupée pour tous les lacs » : à valider (la pression varie de ~2 hPa entre lacs, mesuré ci-dessus).
+
+### Sources pour les règles (lues le 2026-12-04)
+
+- Météo-France, https://meteofrance.com/meteo-a-z/quest-ce-que-la-pression-atmospherique : « Au niveau de la mer, la pression moyenne est de 1 013,25 hectopascals » ; isobares tracées tous les 5 hPa, isobare de référence 1 015 hPa ; « anticyclone : un centre de haute pression », « dépression : un centre de basse pression » ; « le plus souvent, le temps est à la pluie lorsque la pression est basse » ; « une pression atmosphérique élevée est synonyme de temps calme » (en hiver, souvent brouillard et nuages bas) ; une baisse rapide fait courir le risque de vent et de mauvais temps ; le vent est d'autant plus fort que la pression change vite d'un endroit à l'autre. **Aucune valeur en hPa ne sépare haute et basse pression** (seuls repères : 1013,25 ; extrêmes 951,8 et 1049,7 hPa).
+- Met Office, glossaire marine, https://weather.metoffice.gov.uk/guides/coast-and-sea/glossary : « Rising (or falling) slowly » = 0,1 à 1,5 hPa en 3 h ; « rising (or falling) » = 1,6 à 3,5 ; « quickly » = 3,6 à 6,0 ; « v. rapidly » = plus de 6,0, toujours « in the preceding three hours ».
+- Met Office, https://weather.metoffice.gov.uk/learn-about/met-office-for-schools/other-content/other-resources/understanding-weather : anticyclone, « the winds tend to be light and blow in a clockwise direction », « the air is descending, which stops the formation of clouds » ; dépression, « the weather in a depression is often cloudy, wet and windy » ; front froid : « a rise of pressure », « a change in wind direction », pluie sur 100 à 200 km avant ou après, « some cold fronts give only a shower at the front, while others give no precipitation » ; front chaud : « a steadying of the barometer (pressure will stop falling) », la pluie cesse ensuite. Le sens de la rotation du vent (virer ou reculer) n'est pas donné par cette page (un résumé de recherche attribue au factsheet n° 10 du Met Office « backs slightly ahead of front, veers sharply on passage » : PDF non lisible ici, **non vérifié**).
+- WMO code 0200 / BUFR 0-10-063 (https://codes.wmo.int/bufr4/codeflag/0-10-063) : tendance de pression sur 3 h, classes de stable (4) à hausse ou baisse ; pas de seuil chiffré de « stable » trouvé (pour les stations automatiques : 2 si positif, 7 si négatif, 4 si identique). **Pas de seuil de « stable » sourcé** : à choisir.
+- Météo-France, https://meteofrance.com/actualites-et-dossiers/comprendre-la-meteo/quest-ce-quune-perturbation : « une perturbation atmosphérique désigne un temps nuageux, pluvieux et venté » ; air doux et humide enroulé autour d'une dépression. Le passage sur la baisse de pression avant la perturbation n'a pas pu être lu (page de 297 000 caractères, texte illisible au-delà de 100 000) ; le résumé de recherche (« à l'avant d'une perturbation la pression baisse et le vent tend à s'établir ou se renforcer ») n'est **pas vérifié** sur la page.
+- « Bombe météorologique » = baisse d'au moins 24 hPa en 24 h **de la pression centrale d'une dépression** (Universalis, Futura-Sciences ; Météo-France préférerait « creusement explosif ») : ne concerne pas la pression en un point, **ne pas utiliser** comme seuil.
+- **Aucune source trouvée** donnant un seuil en hPa sur 24 h pour une baisse « marquée » en un point, ni pour « haute » et « basse » pression. Ces seuils sont donc des choix, calibrés ci-dessous sur la climatologie locale.
+
+### Climatologie locale (pour caler les seuils)
+
+Aydat, ECMWF IFS 0,25° `pressure_msl_previous_day1` (prévision de la veille), 2025-01-01 au 2026-11-30, appel `previous-runs-api` (coût 5,0) ; valeurs de 11 h UTC (699 jours) et toutes heures pour la variation sur 3 h.
+- Niveau : p5 1002,7 ; p10 1009,0 ; p25 1014,1 ; p50 1018,9 ; p75 1022,4 ; p90 1025,6 ; p95 1027,4 hPa. Part des jours : < 1005 hPa 6 % ; < 1013 19 % ; ≥ 1020 41 % ; ≥ 1025 13 % ; ≥ 1030 2 %.
+- Variation sur 24 h (valeur absolue) : médiane 3,0 ; p75 5,6 ; p90 8,3 ; p95 10,3 hPa. Signée : p5 −8,0 ; p10 −6,1 ; p90 +6,2 ; p95 +8,4.
+- Variation sur 3 h (valeur absolue, toutes heures) : médiane 0,70 ; p90 1,80 ; p99 3,30 hPa. Le niveau « quickly » du Met Office (≥ 3,6 hPa en 3 h) est donc quasi inexistant à Aydat en prévision de modèle : n'employer que les deux premiers niveaux.
+- La pression du jour (1033 à 1037 hPa en J à J+3) est au-dessus du p98 de cette période.
+
+### Jeu de règles proposé (1 à 3 phrases, toujours précédées de « Analyse automatique »)
+
+Données par lac et par jour : `pressure_msl` à 12 h de Paris (R3) pour chaque modèle qui couvre toutes les heures de jour ; vent moyen 9–18 h, direction moyenne circulaire 9–18 h, pluie du jour (R1). Les modèles qui ne couvrent pas le jour sont ignorés (jamais complétés) ; sans aucun modèle, pas de phrase. Les valeurs citées sont la médiane et l'étendue des modèles.
+
+| Élément | Règle proposée | Valeur | Source | À valider par Mathieu |
+|---|---|---|---|---|
+| Niveau « haute pression » | pression médiane ≥ seuil | **1020 hPa** (≈ 41 % des jours) ; « forte » ≥ 1025 (13 %) | Repère 1013,25 (Météo-France) ; seuils non fournis par les sources, calés sur la climatologie locale | Oui : valeurs choisies |
+| Niveau « basse pression » | pression médiane < seuil | **1010 hPa** (≈ 12 % des jours) ; « très basse » < 1005 (6 %) | idem | Oui |
+| Entre les deux | « pression moyenne » : ne rien dire de plus que le chiffre | 1010 à 1020 | – | Oui |
+| Tendance sur 24 h | variation de la médiane entre le jour et la veille à midi : hausse ≥ +2, baisse ≤ −2, stable entre ; « marquée » si ≥ 5 en valeur absolue | **±2 hPa** (≈ 3 hPa = médiane de la variation) ; **marquée ±5** (≈ p75) | Pas de seuil source sur 24 h ; la mesure de 3 h du Met Office (« slowly » 0,1–1,5 ; « quickly » 3,6–6) donne l'esprit | Oui : valeurs choisies |
+| Tendance sur 3 h | citée seulement J à J+3 (pas horaire au-delà) : ≥ 1,6 hPa en 3 h dit « en baisse (ou hausse) sensible » | **1,6** ; ≥ 3,6 « rapide » presque jamais atteint | Met Office, glossaire marine | Oui : l'utiliser ou non |
+| Pression et vent | pression élevée et vent prévu moyen < 5 nœuds → « vent faible » ; la phrase **reprend le vent prévu**, jamais un vent déduit de la pression | 5 nœuds | Météo-France (« temps calme »), Met Office (« winds tend to be light ») ; le gradient de pression entre deux points n'est pas calculé (un seul point) | Oui : seuil de 5 nœuds |
+| Nébulosité | pas en v1 | – | – | Oui : écartée |
+| Zone perturbée probable | **tous** vrais : baisse sur 24 h ≤ −2 (au moins « baisse »), **pluie** ≥ seuil (reprendre `pluie_seche_mm` du profil, ou 1 mm/jour) dans au moins la moitié des modèles couvrants, et au moins 2 modèles couvrants | −2 hPa ; 1 mm | Météo-France (perturbation = temps nuageux, pluvieux et venté ; basse pression et pluie) ; Met Office (dépression : nuageux, pluvieux, venteux) | Oui : seuil de pluie, nombre de modèles |
+| Rotation du vent | secteur (8 directions) de la direction moyenne de jour, comparé à la veille, **seulement si le vent moyen des deux jours ≥ 5 nœuds** ; « tourne » si l'écart ≥ 90° | 5 nœuds ; 90° | Met Office : un front froid s'accompagne d'un changement de direction (sens non sourcé) ; en vent très faible la direction est du bruit (exemple du jour : 6° à 142° selon le modèle à 1,5 nœud) | Oui : 90° et 5 nœuds |
+| Accord des modèles | « désaccord » si, le même jour, l'étendue de la pression ≥ 5 hPa **ou** l'étendue du vent moyen ≥ 4 nœuds ou pluie dans certains modèles seulement | 5 hPa ; 4 nœuds | Choix ; exemple du 12-09 : 1025,5 à 1031,9 hPa, 2,3 à 8,2 nœuds | Oui |
+| Évolution | comparer le jour au précédent (pression, vent, pluie), et au besoin au jour suivant : une phrase sur « ce qui change » | – | – | Oui |
+
+Formulations prudentes (à ne jamais dépasser) : on ne nomme **pas** « front froid », « front chaud », « tempête » ni « coup de vent » : on écrit « baisse de pression avec pluie annoncée : un passage perturbé est probable », « vent qui tourne du nord-ouest vers le sud-ouest » (si 90° et ≥ 5 nœuds), « après la baisse, remontée de pression » seulement si les données la montrent (jour suivant ≥ +2). Ne pas affirmer de prévision d'un seul modèle comme acquise : « selon ECMWF et ICON global ». Rappeler les limites : une pression en un point et un vent de modèle ne suffisent pas à établir un front. Non vérifié : effet de brises thermiques d'été (lac) sous haute pression ; la phrase « vent faible » reprend la prévision de vent, pas l'inverse, mais à tester en été (aucune donnée estivale étudiée).
+
+### Trois exemples sur données réelles (Aydat, appel du 2026-12-04 à ~10 h Paris, J = 4 décembre)
+
+Calcul : pression à 12 h de Paris, modèles couvrant 9–18 h (AROME sans pression ; ARPEGE et ICON-EU ne couvrent plus J+4 et J+5).
+1. **J (4 déc.)** : « Analyse automatique : anticyclone en place (1034 hPa à midi, 6 modèles entre 1033,8 et 1035,0), vent très faible en journée (1 à 2 nœuds, modèles d'accord), peu de pluie (aucune). » (pression +0,6 à +1,5 hPa sur 24 h : stable.)
+2. **J+2 (6 déc.)** : « Analyse automatique : haute pression qui se renforce (1035 à 1037 hPa, +2 à +4 hPa en 24 h), vent faible (1 à 3 nœuds), pas de pluie. Modèles d'accord. » (ARPEGE 1035,9 ; ICON-EU 1036,2 ; ICON global 1036,7 ; ECMWF 1036,0 ; GFS 1034,8 ; GEM 1035,0.)
+3. **J+5 (9 déc.)** : « Analyse automatique : pression en baisse marquée (−4 à −9 hPa en 24 h, 1025 à 1032 hPa à midi) ; ECMWF et ICON global annoncent de la pluie (1,6 à 2,1 mm) et un vent d'ouest à sud-ouest (jusqu'à 8 nœuds selon ECMWF), GFS et GEM restent secs : les modèles ne sont pas d'accord, évolution incertaine. » (ICON global 1025,5 hPa, −9,2 ; ECMWF 1029,4, −4,5 ; GFS 1031,9, −4,3 ; GEM 1031,8, −4,5 ; vent 8,2 nœuds à 280° chez ECMWF ; GFS à 47° et GEM à 307° à 3 nœuds : direction non utilisée car < 5 nœuds.)
+Cas intermédiaire (J+4, 8 déc., ICON-EU, ICON global, ECMWF) : baisse de ~3 hPa en 24 h (−3,0 à −3,3), 1033 à 1035 hPa, vent faible, pas de pluie : « haute pression en léger affaiblissement » ; GFS (−0,1 hPa) et GEM (−0,9) divergent légèrement.
+
+À corriger dans `docs/cadrage.md` : rien d'obligatoire ; si le commentaire est retenu, ajouter la requête R3 (pression, 1 point) et l'absence de pression d'AROME HD.
+
 ## À vérifier
 
 - Balises OpenWindMap : page de licence, limites d'appel (unité du vent : résolue le 2026-12-02, km/h).

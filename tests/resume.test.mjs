@@ -1,7 +1,7 @@
 // Tests de resume.js : calculs d'affichage (pastilles de marge, âge des données, direction moyenne).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { categorieMarge, donneesPerimees, dirMoyenne, alerteAile } from '../site/src/resume.js';
+import { categorieMarge, donneesPerimees, dirMoyenne, alerteAile, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent } from '../site/src/resume.js';
 import { profil } from './aide.mjs';
 
 test('categorieMarge : confortable (>= 2 nd), faible (0 à < 2), hors (< 0), nd', () => {
@@ -40,4 +40,63 @@ test("alerteAile : proche du haut de l'aile ou rafales au-dessus du maximum, sin
   assert.match(r.texte, /^Rafales au-dessus du maximum de la 7 m/);
   assert.equal(alerteAile({ heures: [h(14, null, '7m')] }, profil), null);
   assert.equal(alerteAile(null, profil), null);
+});
+
+const evh = (t, sur = {}) => ({ t, etat: 'navigable', aile: '7m', orage: false, raisons: [], vent: 15, rafales: 19, dir: 200, ...sur });
+const H1 = 3600000;
+
+test("ligneAile : plage de l'aile, rafales comparées à sa plage, aile qui les couvre", () => {
+  const a7 = profil.ailes.find((a) => a.id === '7m');
+  const a5 = profil.ailes.find((a) => a.id === '5m');
+  const dessus = ligneAile({ heures: [evh(0, { rafales: a7.vent_max_nd + 3 })] }, profil);
+  assert.ok(dessus.startsWith(`Aile 7 m (${a7.vent_min_nd}–${a7.vent_max_nd} nd) · rafales jusqu'à ${a7.vent_max_nd + 3} nd, au-dessus de sa plage`), dessus);
+  assert.ok(dessus.endsWith(`la 5 m couvre ${a5.vent_min_nd}–${a5.vent_max_nd} nd`), dessus);
+  const dedans = ligneAile({ heures: [evh(0, { rafales: a7.vent_max_nd })] }, profil);
+  assert.ok(dedans.includes('dans sa plage') && !dedans.includes('couvre'), dedans);
+  assert.ok(ligneAile({ heures: [evh(0, { rafales: null })] }, profil).endsWith('rafales indisponibles'));
+  assert.equal(ligneAile({ heures: [evh(0, { aile: null })] }, profil), null);
+  assert.equal(ligneAile(null, profil), null);
+});
+
+test('grouperHeures : heures consécutives de même état regroupées, créneau et raisons', () => {
+  const hs = [
+    evh(0, { etat: 'non_navigable', aile: null, vent: 5, rafales: 9, raisons: ['vent trop faible'] }),
+    evh(1 * H1), evh(2 * H1, { vent: 17, rafales: 21 }),
+    evh(3 * H1, { aile: '5m', vent: 20 }),
+    evh(5 * H1, { etat: 'non_navigable', aile: null, raisons: ['vent hors plage', 'direction hors secteur'] }),
+  ];
+  const g = grouperHeures(hs, { debut: 1 * H1, fin: 4 * H1 });
+  assert.deepEqual(g.map((x) => [x.type, x.aile, x.mots.join('+'), x.debut / H1, x.fin / H1]), [
+    ['hors', null, 'trop faible', 0, 1], ['creneau', '7m', '', 1, 3], ['creneau', '5m', '', 3, 4], ['hors', null, 'trop fort+hors secteur', 5, 6],
+  ]);
+  assert.equal(g[1].ventMin, 15); assert.equal(g[1].ventMax, 17);
+  assert.equal(g[1].rafMin, 19); assert.equal(g[1].rafMax, 21);
+  // navigable hors créneau = trop court ; orage prime
+  const court = grouperHeures([evh(0), evh(H1, { orage: true, etat: 'non_navigable', raisons: ['orage'] })], null);
+  assert.deepEqual(court.map((x) => x.type), ['court', 'orage']);
+});
+
+test("resumeAucun : vent du jour et raison commune, sinon raisons réunies", () => {
+  const faible = (t, v) => evh(t, { etat: 'non_navigable', aile: null, vent: v, raisons: ['vent trop faible'] });
+  assert.equal(resumeAucun([faible(0, 9), faible(H1, 10), faible(2 * H1, 9.4)], profil), '9–10 nd, trop faible');
+  const mixte = [faible(0, 9), evh(H1, { etat: 'non_navigable', aile: null, vent: 30, raisons: ['vent hors plage'] })];
+  assert.equal(resumeAucun(mixte, profil), '9–30 nd, trop faible ou trop fort');
+  assert.equal(resumeAucun([], profil), null);
+  // orage : jamais passé sous silence
+  const orage = (t) => evh(t, { etat: 'non_navigable', aile: null, vent: 15, orage: true, raisons: ['orage'] });
+  assert.equal(resumeAucun([orage(0), orage(H1)], profil), '15 nd, orage');
+  assert.equal(resumeAucun([orage(0), faible(H1, 9)], profil), '9–15 nd, orage ou trop faible');
+  assert.deepEqual(motsRaisons({ raisons: ['orage', 'direction hors secteur'] }), ['hors secteur']);
+});
+
+test("ventTexte : décimales quand l'arrondi tombe sur une borne d'aile que la valeur n'atteint pas", () => {
+  const min = Math.min(...profil.ailes.map((a) => a.vent_min_nd));
+  assert.equal(ventTexte(min, profil), String(min)); // exactement la borne : entier
+  assert.equal(ventTexte(min - 0.4, profil), String(min - 0.4).replace('.', ',')); // 11,6 : pas « 12 »
+  assert.equal(ventTexte(min + 0.4, profil), String(min + 0.4).replace('.', ',')); // 12,4 : arrondi à 12 = borne
+  assert.equal(ventTexte(min - 0.04, profil), String(min - 0.04).replace('.', ',')); // 11,96 : deux décimales
+  assert.equal(ventTexte(15.3, profil), '15'); // loin d'une borne : entier
+  assert.equal(ventTexte(null, profil), 'indisponible');
+  assert.equal(intervalleVent(min - 0.4, min + 1.3, profil), `${String(min - 0.4).replace('.', ',')}–${min + 1} nd`);
+  assert.equal(intervalleVent(15.2, 15.4, profil), '15 nd');
 });

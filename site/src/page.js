@@ -56,6 +56,7 @@ function aller(href) {
   history.pushState(null, '', href);
   rendreVue(true);
 }
+e.aller = aller;
 e.rendreVue = () => rendreVue(false);
 
 // ---------------------------------------------------------------- calcul

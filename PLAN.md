@@ -41,6 +41,9 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 - [x] Page refondue (2026-12-03, `docs/refonte-page.md`) : meilleur créneau, bons plans, tableau replié, écran « pourquoi on y croit », réglages v2, pied de page (crédit Open-Meteo CC BY 4.0) ; revue ergonome + testeur-rider + testeur-relecteur.
 - [x] Lien profond `?lac=<id>&jour=AAAA-MM-JJ` (`site/src/texte.js`).
 - [x] Captures clair/sombre.
+- [x] Détail simplifié après l'essai de Mathieu (2026-12-04) : en-tête jour, heure par heure regroupée avec choix du modèle, graphique de convergence, accueil avec rangée de jours.
+- [ ] Petites dettes relevées le 2026-12-04 : classement d'une heure écrit deux fois (`resume.js` / `vue-detail.js`), verdict « se rejoignent » recalculé dans la vue, résumé « Aucun » qui ignore une heure navigable isolée.
+- [ ] Commentaire d'analyse automatique (pression) : seuils à valider par Mathieu (`docs/meteo-findings.md`, 2026-12-04).
 - [ ] Essai par Mathieu sur le Pixel (défilement du tableau, pastilles de la grille, lien Windy, export/import, confirmation des réglages).
 - [ ] Mettre à jour les skills `calcul-creneaux` et `open-meteo` (`.claude/`, protégé) : paragraphes devenus faux listés par les agents le 2026-12-03.
 

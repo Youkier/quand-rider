@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   jourLocal, heureLocale, dansSecteurs, aileConseillee, evaluerHeure, creneaux, noterCreneau,
   meilleurCreneau, analyserJour, distanceSignee, margeJour, penteModele, tendance, analyserModeles,
-  statutJour, bilan, recommander, changements,
+  statutJour, bilan, recommander, changements, ventSurPlage, convergence,
   appliquerReglages, ajouterJours,
 } from '../site/src/core.js';
 import {
@@ -505,6 +505,140 @@ test('décalage N <= k ignoré (série recopiée par l\'API)', () => {
   const mJ = analyserModeles([sv(J, 'arome_hd', 12), sv(J, 'arome_hd', 10, 1)], J, cl()).find((x) => x.modele === 'arome_hd');
   assert.deepEqual(mJ.marges, [0, -2, null, null]);
   assert.equal(mJ.pente, 2);
+});
+
+// ------------------------------------------------------------ convergence des modèles
+
+const J3 = '2026-06-20'; // k = 3
+const vp = (jour, modele, vent, decalage = 0, h0 = 10, h1 = 14) => sv(jour, modele, vent, decalage, plage(h0, h1));
+const ecartSeuil = profil.affichage.convergence_ecart_nd;
+
+test('ventSurPlage : moyenne des heures [début, fin[, null si une heure manque ou est nulle', () => {
+  const hs = jourComplet(L, J1, plage(10, 13), {}, { vent: 14 });
+  hs[11] = { ...hs[11], vent: 16 }; // 11 h
+  const s = serie(L, 'arpege', hs);
+  assert.equal(ventSurPlage(s, J1, 10, 14, cl()), (14 + 16 + 14 + 14) / 4);
+  assert.equal(ventSurPlage(s, J1, 10, 11, cl()), 14); // fin exclue : une seule heure
+  assert.equal(ventSurPlage(s, J1, 9, 11, cl()), (0 + 14) / 2); // le calme à 0 nd est une valeur valide
+  const trou = serie(L, 'arpege', hs.filter((x, i) => i !== 12));
+  assert.equal(ventSurPlage(trou, J1, 10, 14, cl()), null);
+  const nul = serie(L, 'arpege', hs.map((x, i) => (i === 12 ? { ...x, vent: null } : x)));
+  assert.equal(ventSurPlage(nul, J1, 10, 14, cl()), null);
+  assert.equal(ventSurPlage(s, J1, 14, 10, cl()), null);
+  assert.equal(ventSurPlage(s, J1, 10, 25, cl()), null);
+  assert.equal(ventSurPlage(null, J1, 10, 14, cl()), null);
+  assert.equal(ventSurPlage(s, J, 10, 14, cl()), null); // autre jour : rien
+});
+
+test('ventSurPlage : jour de 25 h, les heures sont les heures locales', () => {
+  const jour = '2026-10-25';
+  const hs = [];
+  for (let t = ts('2026-10-24', 23); t < ts('2026-10-25', 23) + 2 * H; t += H) hs.push({ t, vent: 10, dir: 0 });
+  const cx = ctx(L, [jour], { maintenant: ts('2026-10-20', 7) });
+  assert.equal(ventSurPlage(serie(L, 'arpege', hs), jour, 10, 14, cx), 10);
+});
+
+test('convergence : j = jours depuis la prévision, décalage N <= k ignoré (recopie du run courant)', () => {
+  // J+3 : décalages 1 à 3 recopient le run courant (jamais lus) ; 4 = faite hier (j = 1), 5 = j = 2.
+  const series = [
+    vp(J3, 'ecmwf_ifs', 14), vp(J3, 'ecmwf_ifs', 99, 1), vp(J3, 'ecmwf_ifs', 99, 3),
+    vp(J3, 'ecmwf_ifs', 13, 4), vp(J3, 'ecmwf_ifs', 11, 5),
+  ];
+  const r = convergence(series, J3, 10, 14, cl());
+  assert.equal(r.k, 3);
+  const e = r.modeles.find((m) => m.modele === 'ecmwf_ifs');
+  assert.deepEqual(e.points, [{ j: 0, decalage: 0, vent: 14 }, { j: 1, decalage: 4, vent: 13 }, { j: 2, decalage: 5, vent: 11 }]);
+  assert.equal(r.joursMax, 2);
+  assert.equal(r.modeles.length, profil.previsions.modeles.length);
+  assert.deepEqual(r.modeles.find((m) => m.modele === 'gfs').points, []); // modèle sans série : rien
+});
+
+test('convergence : jour J, le décalage 1 est bien « hier » ; un point manquant est absent, jamais interpolé', () => {
+  const series = [vp(J, 'arpege', 15), vp(J, 'arpege', 13, 1), vp(J, 'arpege', 11, 3)];
+  const r = convergence(series, J, 10, 14, cl());
+  const a = r.modeles.find((m) => m.modele === 'arpege');
+  assert.deepEqual(a.points.map((p) => [p.j, p.vent]), [[0, 15], [1, 13], [3, 11]]);
+  // une série d'historique à trou sur la plage : le point disparaît
+  const trou = serie(L, 'arpege', jourComplet(L, J, plage(10, 12), {}, { vent: 12 }).filter((x) => x.t !== ts(J, 13)), 2);
+  const r2 = convergence([...series, trou], J, 10, 14, cl());
+  assert.deepEqual(r2.modeles.find((m) => m.modele === 'arpege').points.map((p) => p.j), [0, 1, 3]);
+});
+
+test('convergence : jour passé ou modèle sans prévision actuelle', () => {
+  const r = convergence([vp(J, 'arpege', 15)], '2026-06-16', 10, 14, cl());
+  assert.ok(r.modeles.every((m) => m.points.length === 0));
+  assert.equal(r.lecture, null);
+  const sans = convergence([vp(J, 'arpege', 13, 1)], J, 10, 14, cl());
+  assert.equal(sans.lecture, null); // pas de prévision d'aujourd'hui : pas de lecture
+});
+
+test('convergence : lecture resserre / écarte / stable, au seuil inclus', () => {
+  const faire = (ecartAvant, ecartApres) => convergence([
+    vp(J, 'arpege', 12), vp(J, 'gfs', 12 + ecartApres), vp(J, 'arpege', 12, 2), vp(J, 'gfs', 12 + ecartAvant, 2),
+  ], J, 10, 14, cl()).lecture;
+  const resserre = faire(6, 2);
+  assert.deepEqual(resserre, { sens: 'resserre', de: 2, ecartDe: 6, ecartVers: 2, nb: 2 });
+  assert.equal(faire(2, 6).sens, 'ecarte');
+  assert.equal(faire(3, 3).sens, 'stable');
+  assert.equal(faire(3 + ecartSeuil, 3).sens, 'resserre'); // seuil inclus
+  assert.equal(faire(3 + ecartSeuil - 0.1, 3).sens, 'stable');
+  assert.equal(faire(3, 3 + ecartSeuil).sens, 'ecarte');
+});
+
+test('convergence : la lecture compare les mêmes modèles, au plus ancien jour où deux en ont une', () => {
+  const series = [
+    vp(J, 'arpege', 12), vp(J, 'gfs', 14), vp(J, 'ecmwf_ifs', 20), // aujourd'hui : trois modèles
+    vp(J, 'arpege', 10, 1), vp(J, 'gfs', 16, 1), // hier : deux
+    vp(J, 'arpege', 11, 3), // il y a 3 jours : un seul, pas de lecture à ce j
+  ];
+  const l = convergence(series, J, 10, 14, cl()).lecture;
+  assert.deepEqual(l, { sens: 'resserre', de: 1, ecartDe: 6, ecartVers: 2, nb: 2 }); // ECMWF (20) exclu : absent hier
+});
+
+test('convergence : évolution du vent des modèles présents aux deux dates', () => {
+  const series = [
+    vp(J, 'arpege', 13), vp(J, 'gfs', 13), vp(J, 'ecmwf_ifs', 20),
+    vp(J, 'arpege', 17, 3), vp(J, 'gfs', 17, 3), // ECMWF absent il y a 3 jours : exclu
+    vp(J, 'arpege', 15, 1),
+  ];
+  const ev = convergence(series, J, 10, 14, cl()).evolution;
+  assert.deepEqual(ev, { sens: 'baisse', de: 3, ventDe: 17, ventVers: 13, nb: 2 });
+  const monte = convergence([vp(J, 'arpege', 15), vp(J, 'arpege', 12, 2)], J, 10, 14, cl()).evolution;
+  assert.equal(monte.sens, 'monte');
+  const stable = convergence([vp(J, 'arpege', 13.5), vp(J, 'arpege', 13, 1)], J, 10, 14, cl()).evolution;
+  assert.equal(stable.sens, 'stable');
+  assert.equal(convergence([vp(J, 'arpege', 13)], J, 10, 14, cl()).evolution, null);
+});
+
+test('convergence : accord du jour, modèle isolé au-delà du seuil de la médiane des autres', () => {
+  const iso = profil.affichage.ecart_isole_nd;
+  const series = [vp(J, 'arpege', 15), vp(J, 'icon_eu', 16), vp(J, 'ecmwf_ifs', 15), vp(J, 'gfs', 15 - iso - 0.5)];
+  const a = convergence(series, J, 10, 14, cl()).accord;
+  assert.deepEqual(a.groupe, { nb: 3, min: 15, max: 16 });
+  assert.deepEqual(a.isoles, [{ modele: 'gfs', vent: 15 - iso - 0.5 }]);
+  // juste au seuil : pas isolé
+  const pile = convergence([...series.slice(0, 3), vp(J, 'gfs', 15 - iso)], J, 10, 14, cl()).accord;
+  assert.equal(pile.isoles.length, 0);
+  // deux modèles seulement : jamais d'isolé
+  const deux = convergence([vp(J, 'arpege', 10), vp(J, 'gfs', 20)], J, 10, 14, cl()).accord;
+  assert.deepEqual(deux.isoles, []);
+  assert.equal(convergence([], J, 10, 14, cl()).accord, null);
+  // deux camps égaux (0, 0, 10, 10) : personne n'est isolé, le groupe contient les quatre modèles
+  const camps = convergence([vp(J, 'arpege', 0), vp(J, 'gfs', 0), vp(J, 'icon_eu', 10), vp(J, 'ecmwf_ifs', 10)], J, 10, 14, cl()).accord;
+  assert.deepEqual(camps.isoles, []);
+  assert.deepEqual(camps.groupe, { nb: 4, min: 0, max: 10 });
+});
+
+test('convergence : disponibleLe = premier jour où ce jour a une prévision passée archivée', () => {
+  const dmax = 7;
+  const series = [vp(J, 'arpege', 13), vp(J, 'arpege', 12, dmax)];
+  assert.equal(convergence(series, '2026-06-25', 10, 14, cl()).disponibleLe, ajouterJours('2026-06-25', -(dmax - 1)));
+  assert.equal(convergence([vp(J, 'arpege', 13)], J, 10, 14, cl()).disponibleLe, null);
+});
+
+test('convergence : un seul modèle ou aucun historique : pas de lecture', () => {
+  assert.equal(convergence([vp(J, 'arpege', 12), vp(J, 'arpege', 10, 1)], J, 10, 14, cl()).lecture, null);
+  assert.equal(convergence([vp(J, 'arpege', 12), vp(J, 'gfs', 13)], J, 10, 14, cl()).lecture, null);
 });
 
 test('analyserModeles : un élément par modèle du profil, dans l\'ordre ; modèle perdu', () => {

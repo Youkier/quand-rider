@@ -250,6 +250,15 @@ export function jourRelatif(jour, aujourdhui) {
   return jourMoyen(jour);
 }
 
+/** Distance d'un jour à aujourd'hui, en toutes lettres : « aujourd'hui », « demain », « dans 8 jours », « hier ». */
+export function distanceJour(jour, aujourdhui) {
+  const e = ecartJours(aujourdhui, jour);
+  if (e === 0) return "aujourd'hui";
+  if (e === 1) return 'demain';
+  if (e === -1) return 'hier';
+  return e > 0 ? `dans ${e} jours` : `il y a ${-e} jours`;
+}
+
 /** « sam. 13 déc. à 14 h 05 » : jour et heure locaux d'un instant. */
 export function formatDateHeure(t, fuseau) {
   return `${jourMoyen(jourLocal(t, fuseau))} à ${formatHeureMinute(t, fuseau)}`;

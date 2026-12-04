@@ -6,7 +6,7 @@ import {
   libelleStatut, libelleTendance, symboleTendance, formatIntervalle, formatDirection, formatValeur,
   formatHeure, jourLong, formatNombre, formatMarge,
 } from './texte.js';
-import { resumeCreneau, serieDe, nomAile } from './resume.js';
+import { resumeCreneau, serieDe, nomAile, intervalleVent } from './resume.js';
 
 const FORMES = {
   go: () => [s('circle', { cx: 8, cy: 8, r: 6.5, fill: 'currentColor' })],
@@ -76,7 +76,7 @@ export function plageTexte(creneau, fuseau) {
 /** Ligne « 14–17 nd ↗ SO · 5 °C air » d'un créneau (valeurs absentes : « indisponible »). */
 export function ligneVent(e, c) {
   const r = resumeCreneau(c.creneau, serieDeLaCase(e, c), e.profil);
-  const vent = formatIntervalle(r.ventMin, r.ventMax, 'nd');
+  const vent = intervalleVent(r.ventMin, r.ventMax, e.profil);
   const dir = r.dir === null ? 'direction indisponible' : formatDirection(r.dir);
   const temp = r.tempMin === null ? 'air : indisponible' : `${formatIntervalle(r.tempMin, r.tempMax, '°C')} air`;
   return { vent, dir, temp, rafales: r.rafalesMax, ailes: r.ailes, texte: `${vent} · ${dir} · ${temp}` };
@@ -88,23 +88,22 @@ export function titreCase(e, c) {
   return `${lac ? lac.nom : c.lac}, ${jourLong(c.jour)}`;
 }
 
-/** Moyenne des marges d'un jeu de modèles à un instant donné (index 0 = aujourd'hui) ; aucune valeur : null. */
-function moyenneMarge(modeles, index) {
-  const v = modeles.map((m) => m.marges[index]).filter((x) => typeof x === 'number');
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-}
-
 /** Raison d'un Annulé : plus aucun modèle ne voit de créneau, alors que certains en voyaient un hier. */
 export function raisonAnnule(c) {
   const hier = (c.anciensModeles || []).length;
   return `plus aucun modèle ne voit de créneau (hier : ${hier} modèle${hier > 1 ? 's' : ''} en ${hier > 1 ? 'voyaient' : 'voyait'} un)`;
 }
 
-/**
- * Verdict : une phrase qui dit pourquoi, construite à partir des modèles de la case.
- * `vent` (facultatif) = 'faiblit' ou 'forcit' d'une prévision à l'autre, pour le modèle le plus à la baisse.
- */
-export function verdict(c, vent = null) {
+/** Phrase de vent d'une évolution (core.js `convergence`) : « Annoncé 13 nd ; il y a 3 jours on annonçait 17 nd : ça baisse ». */
+export function phraseEvolution(ev) {
+  if (!ev) return null;
+  const quand = ev.de === 1 ? 'hier' : `il y a ${ev.de} jours`;
+  const mot = ev.sens === 'baisse' ? 'ça baisse' : ev.sens === 'monte' ? 'ça monte' : 'stable';
+  return `Annoncé ${formatValeur(ev.ventVers, 'nd')} ; ${quand} on annonçait ${formatValeur(ev.ventDe, 'nd')} : ${mot}`;
+}
+
+/** Verdict : une phrase qui dit combien de modèles voient un créneau, construite à partir des modèles de la case. */
+export function verdict(c) {
   const couverts = c.parModele.filter((m) => m.couvert);
   const voient = couverts.filter((m) => m.creneau);
   const n = voient.length;
@@ -115,23 +114,16 @@ export function verdict(c, vent = null) {
     case 'go': return n > 1
       ? `AROME confirme le créneau, ${n - 1} autre${pluriel(n - 1)} modèle${pluriel(n - 1)} sur ${t - 1} le voi${n - 1 > 1 ? 'ent' : 't'} aussi`
       : 'AROME confirme le créneau, aucun autre modèle ne le voit';
-    case 'probable': return `${c.accord.modeles.length} modèles sur ${t} voient le même créneau, et la prévision tient`;
+    case 'probable': return `${c.accord.modeles.length} modèles sur ${t} voient le même créneau`;
     case 'possible':
       if (n === 1) return 'Un seul modèle voit un créneau';
       if (!c.accord) return `${n} modèles voient un créneau, mais pas aux mêmes heures`;
       if (sens === null) return `${n} modèles sur ${t} voient un créneau, mais il n'y a pas de recul à cette échéance`;
       return `${n} modèles sur ${t} voient un créneau, mais il se recoupe trop peu`;
-    case 'doute': {
-      if (sens === 'baisse') {
-        const i = [2, 1].find((x) => moyenneMarge(voient, x) !== null);
-        const avant = i ? moyenneMarge(voient, i) : null;
-        const apres = moyenneMarge(voient, 0);
-        const cause = vent ? `le vent ${vent} d'une prévision à l'autre` : "l'écart à ta plage de vent se réduit d'une prévision à l'autre";
-        const chiffres = avant !== null && apres !== null ? ` (écart ${formatMarge(avant)} → ${formatMarge(apres)} nd)` : '';
-        return `${n} modèle${pluriel(n)} sur ${t} voi${n > 1 ? 'ent' : 't'} encore un créneau, mais ${cause}${chiffres}`;
-      }
-      return `${n} modèle${pluriel(n)} sur ${t} voi${n > 1 ? 'ent' : 't'} un créneau, mais un modèle l'a perdu depuis hier`;
-    }
+    case 'doute':
+      return sens === 'baisse'
+        ? `${n} modèle${pluriel(n)} sur ${t} voi${n > 1 ? 'ent' : 't'} encore un créneau, mais la prévision se dégrade`
+        : `${n} modèle${pluriel(n)} sur ${t} voi${n > 1 ? 'ent' : 't'} un créneau, mais un modèle l'a perdu depuis hier`;
     case 'annule': return raisonAnnule(c).replace(/^./, (x) => x.toUpperCase());
     case 'aucun': return c.raisons.includes('jour passé') ? 'Jour passé' : 'Aucun modèle ne voit de créneau ce jour-là';
     default: return 'Prévision indisponible pour ce jour';
