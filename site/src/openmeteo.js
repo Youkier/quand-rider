@@ -322,8 +322,16 @@ async function recuperer({ cle, url, dureeMs, fetchFn, cache, maintenant, valide
  *   le script d'alertes n'envoie rien (core.js ne peut pas calculer de tendance).
  * Horodatage = instant (ms) où les données ont été obtenues (du cache ou du réseau) ; null si échec.
  * Pour balises, le plus ancien des horodatages des balises obtenues.
+ *
+ * Chargement en deux temps : `surCourant(partiel)` (facultatif) est appelé une fois, dès que la prévision
+ * courante et les balises sont là mais AVANT l'historique, avec le même format que le résultat final, sans
+ * série d'historique et avec `meta.historiqueEnAttente: true` (et `historiqueIndisponible: false` : l'historique
+ * n'a pas échoué, il n'est pas encore arrivé). Il n'est pas appelé si l'historique est déjà là (cache) ou si le
+ * courant a échoué. Une exception du rappel est ignorée. Le résultat final et le cache sont inchangés.
  */
-export async function charger({ lacs, profil, fetchFn = globalThis.fetch, cache = null, maintenant = Date.now() }) {
+export async function charger({
+  lacs, profil, fetchFn = globalThis.fetch, cache = null, maintenant = Date.now(), surCourant = null,
+}) {
   const fuseau = (profil && profil.fuseau) || FUSEAU_DEFAUT;
   const urls = construireUrls(lacs, profil);
   const erreurs = [];
@@ -361,11 +369,24 @@ export async function charger({ lacs, profil, fetchFn = globalThis.fetch, cache 
     return out.filter(Boolean);
   };
 
-  const [, , balises] = await Promise.all([
-    sourceGroupee('courant', normaliserCourant),
-    sourceGroupee('historique', normaliserHistorique),
-    balisesDe(),
-  ]);
+  let historiqueFini = false;
+  const pCourant = sourceGroupee('courant', normaliserCourant);
+  const pHistorique = sourceGroupee('historique', normaliserHistorique).then(() => { historiqueFini = true; });
+  const pBalises = balisesDe();
+  if (typeof surCourant === 'function') {
+    Promise.all([pCourant, pBalises]).then(([, bal]) => {
+      if (historiqueFini || !resultats.courant) return;
+      try {
+        surCourant({
+          series: [...resultats.courant.series],
+          soleil: resultats.courant.soleil,
+          balises: bal,
+          meta: { horodatage: { ...horodatage }, historiqueIndisponible: false, historiqueEnAttente: true, erreurs: [...erreurs] },
+        });
+      } catch { /* un affichage raté ne doit pas empêcher la suite du chargement */ }
+    });
+  }
+  const [, , balises] = await Promise.all([pCourant, pHistorique, pBalises]);
 
   const courant = resultats.courant || { series: [], soleil: [] };
   const historique = resultats.historique || { series: [] };

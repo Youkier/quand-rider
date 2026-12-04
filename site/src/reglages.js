@@ -1,5 +1,5 @@
 // reglages.js : réglages du visiteur = écarts par rapport aux valeurs par défaut du dépôt.
-// Stockés en localStorage sous « quand-rider.reglages » (version 2), exportables et importables en JSON.
+// Stockés en localStorage sous « quand-rider.reglages » (version 3), exportables et importables en JSON.
 // Les valeurs par défaut restent dans config/*.json ; la fusion est faite par core.appliquerReglages.
 // Module sans DOM : le stockage est passé en paramètre (localStorage ou un faux dans les tests).
 //
@@ -7,15 +7,20 @@
 //   { version: 2,
 //     ailes: { "7m": { vent_min_nd, vent_max_nd } },
 //     direction: { tolerance_deg }, creneau: { duree_min_h },
-//     lacs_masques: ["<id lac>"] }
+//     lacs_masques: ["<id lac>"],
+//     secteurs: { "<id lac>": [indices de points de la rose, 0 = N, 1 = NNE … 15 = NNO] } }
+// Version 3 : secteurs favorables choisis par lac (rose des vents). Les alertes gardent les secteurs par défaut.
+// Migration de la version 2 : rien à changer (aucun secteur choisi), la version est seulement relevée.
 // Migration de la version 1 : les champs `eau` (température de l'eau, abandonnée) et
 // `statuts.seuil_probabilite_possible_pct` (probabilité d'ensemble, abandonnée) sont jetés ; le reste est repris.
 // Les seuils de tendance ne sont pas réglables par le visiteur (profile.json seulement).
 
-import { appliquerReglages, validerConfig } from './core.js';
+import {
+  appliquerReglages, appliquerReglagesLacs, validerConfig, indicesSecteurs, erreurIndicesSecteurs,
+} from './core.js';
 
 export const CLE_REGLAGES = 'quand-rider.reglages';
-export const VERSION_REGLAGES = 2;
+export const VERSION_REGLAGES = 3;
 const TAILLE_MAX = 20000;
 
 const estNombre = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -36,12 +41,13 @@ export function validerEcarts(brut, defauts, lacs) {
   const erreurs = [];
   const ecarts = ecartsVides();
   if (!estObjet(brut)) return { ecarts, erreurs: ['les réglages doivent être un objet JSON'] };
-  if (brut.version !== VERSION_REGLAGES && brut.version !== 1) {
+  if (![1, 2, VERSION_REGLAGES].includes(brut.version)) {
     return { ecarts, erreurs: [`version de réglages non reconnue (attendu : ${VERSION_REGLAGES})`] };
   }
   const v1 = brut.version === 1;
   const idsLacs = new Set(lacs.map((l) => l.id));
   const connus = new Set(['version', 'ailes', 'direction', 'creneau', 'lacs_masques']);
+  if (brut.version === VERSION_REGLAGES) connus.add('secteurs');
   if (v1) { connus.add('eau'); connus.add('statuts'); } // v1 : champs abandonnés, jetés plus bas
   for (const k of Object.keys(brut)) if (!connus.has(k)) erreurs.push(`champ inconnu : ${k}`);
 
@@ -81,6 +87,20 @@ export function validerEcarts(brut, defauts, lacs) {
       else if (uniques.length) ecarts.lacs_masques = uniques;
     }
   }
+
+  if (brut.secteurs !== undefined && brut.version === VERSION_REGLAGES) {
+    if (!estObjet(brut.secteurs)) erreurs.push('secteurs : objet attendu');
+    else {
+      const sortie = {};
+      for (const [id, indices] of Object.entries(brut.secteurs)) {
+        if (!idsLacs.has(id)) { erreurs.push(`secteurs : lac inconnu (${id})`); continue; }
+        const faute = erreurIndicesSecteurs(indices);
+        if (faute) { erreurs.push(`secteurs de ${id} : ${faute}`); continue; }
+        sortie[id] = [...indices].sort((a, b) => a - b);
+      }
+      if (Object.keys(sortie).length) ecarts.secteurs = sortie;
+    }
+  }
   return { ecarts, erreurs };
 }
 
@@ -99,6 +119,16 @@ export function construireProfil(defauts, lacs, ecarts) {
   return erreurs.length ? { profil: defauts, erreurs } : { profil, erreurs: [] };
 }
 
+/** Lacs avec les secteurs choisis par le visiteur (core.appliquerReglagesLacs) ; les défauts restent intacts. */
+export function construireLacs(lacs, ecarts) {
+  return appliquerReglagesLacs(lacs, ecarts);
+}
+
+/** Points de la rose cochés par défaut pour un lac (ceux dont le centre est dans ses secteurs favorables). */
+export function indicesParDefaut(lac) {
+  return indicesSecteurs(lac.secteurs);
+}
+
 /** Lacs affichés (hors lacs masqués). */
 export function lacsVisibles(lacs, ecarts) {
   const masques = new Set(ecarts.lacs_masques || []);
@@ -107,9 +137,10 @@ export function lacsVisibles(lacs, ecarts) {
 
 /**
  * Écarts à partir des valeurs saisies dans le formulaire (seules les différences avec les défauts sont gardées).
- * saisie = { ailes:{id:{min,max}}, tolerance, duree, masques:[ids] }.
+ * saisie = { ailes:{id:{min,max}}, tolerance, duree, masques:[ids], secteurs:{id:[indices]} }.
+ * `lacs` : lacs par défaut, pour reconnaître un choix de secteurs identique aux valeurs par défaut (pas d'écart).
  */
-export function ecartsDepuisSaisie(saisie, defauts) {
+export function ecartsDepuisSaisie(saisie, defauts, lacs = []) {
   const brut = ecartsVides();
   const ailes = {};
   for (const a of defauts.ailes) {
@@ -120,6 +151,14 @@ export function ecartsDepuisSaisie(saisie, defauts) {
   if (saisie.tolerance !== defauts.direction.tolerance_deg) brut.direction = { tolerance_deg: saisie.tolerance };
   if (saisie.duree !== defauts.creneau.duree_min_h) brut.creneau = { duree_min_h: saisie.duree };
   if (saisie.masques && saisie.masques.length) brut.lacs_masques = saisie.masques;
+  const secteurs = {};
+  for (const lac of lacs) {
+    const choix = saisie.secteurs && saisie.secteurs[lac.id];
+    if (!Array.isArray(choix)) continue;
+    const tries = [...choix].sort((a, b) => a - b);
+    if (JSON.stringify(tries) !== JSON.stringify(indicesParDefaut(lac))) secteurs[lac.id] = tries;
+  }
+  if (Object.keys(secteurs).length) brut.secteurs = secteurs;
   return brut;
 }
 
@@ -135,7 +174,7 @@ export function lireReglages(stockage, defauts, lacs) {
     const brut = JSON.parse(texte);
     const r = validerEcarts(brut, defauts, lacs);
     if (r.erreurs.length) return { ecarts: ecartsVides(), erreurs: r.erreurs };
-    // Migration : une v1 valide est réécrite en v2 (une fois ; un échec d'écriture est sans importance).
+    // Migration : une v1 ou v2 valide est réécrite en v3 (une fois ; un échec d'écriture est sans importance).
     if (brut.version !== VERSION_REGLAGES) ecrireReglages(stockage, r.ecarts);
     return r;
   } catch {

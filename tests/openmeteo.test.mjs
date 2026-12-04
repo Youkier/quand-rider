@@ -358,6 +358,70 @@ test('charger : un appel groupé par source, une requête de balise par lac équ
   assert.equal(compte(appels, 'https://api.openwindmap.org/'), 1);
 });
 
+// fetch dont la réponse de l'historique attend `portail` (une promesse) : le courant arrive avant.
+function fetchHistoriqueRetarde(portail) {
+  const base = fetchSimule(TABLE);
+  return async (url) => {
+    if (url.startsWith(URL_R2)) await portail;
+    return base(url);
+  };
+}
+
+test('charger : surCourant reçoit la prévision courante avant l historique, le résultat final est le même', async () => {
+  let ouvrir;
+  const portail = new Promise((ok) => { ouvrir = ok; });
+  const recus = [];
+  let historiqueArrive = false;
+  const promesse = charger({
+    lacs, profil, fetchFn: fetchHistoriqueRetarde(portail.then(() => { historiqueArrive = true; })), cache: null, maintenant: t0,
+    surCourant: (p) => recus.push({ p, historiqueArrive }),
+  });
+  // Laisse le courant et les balises se terminer pendant que l'historique attend.
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(recus.length, 1);
+  assert.equal(recus[0].historiqueArrive, false);
+  const partiel = recus[0].p;
+  assert.ok(partiel.series.length > 0 && partiel.series.every((s) => s.decalage === 0), 'séries courantes seulement');
+  assert.equal(partiel.soleil.length, lacs.length);
+  assert.deepEqual(partiel.balises.map((b) => b.lac), ['vichy']);
+  assert.equal(partiel.meta.historiqueEnAttente, true);
+  assert.equal(partiel.meta.historiqueIndisponible, false);
+  assert.equal(partiel.meta.horodatage.historique, null);
+  ouvrir();
+  const final = await promesse;
+  const sans = await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache: null, maintenant: t0 });
+  assert.deepEqual(final, sans, 'le rappel ne change pas le résultat final');
+  assert.equal(final.meta.historiqueEnAttente, undefined);
+  assert.equal(recus.length, 1, 'appelé une seule fois');
+});
+
+test('charger : surCourant non appelé si l historique est déjà là, ou si le courant échoue ; une exception du rappel est sans effet', async () => {
+  const cache = memoire();
+  await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache, maintenant: t0 });
+  let n = 0;
+  await charger({ lacs, profil, fetchFn: fetchSimule({}), cache, maintenant: t0 + 60000, surCourant: () => { n += 1; } });
+  assert.equal(n, 0, 'tout vient du cache : pas de premier temps séparé');
+  const sansCourant = { ...TABLE, [URL_R1]: new Error('hors ligne') };
+  await charger({ lacs, profil, fetchFn: fetchSimule(sansCourant), cache: null, maintenant: t0, surCourant: () => { n += 1; } });
+  assert.equal(n, 0, 'courant en échec : rien à montrer en avance');
+  const r = await charger({ lacs, profil, fetchFn: fetchHistoriqueRetarde(new Promise((ok) => setTimeout(ok, 10))), cache: null, maintenant: t0,
+    surCourant: () => { throw new Error('affichage raté'); } });
+  assert.equal(r.meta.historiqueIndisponible, false);
+  assert.ok(r.series.some((s) => s.decalage > 0));
+});
+
+test('charger : historique en échec après le premier temps, signalé dans le résultat final', async () => {
+  const recus = [];
+  const table = { ...TABLE, [URL_R2]: 500 };
+  const base = fetchSimule(table);
+  const fetchFn = async (u) => { if (u.startsWith(URL_R2)) await new Promise((ok) => setTimeout(ok, 10)); return base(u); };
+  const r = await charger({ lacs, profil, fetchFn, cache: null, maintenant: t0, surCourant: (p) => recus.push(p) });
+  assert.equal(recus.length, 1);
+  assert.equal(recus[0].meta.historiqueEnAttente, true);
+  assert.equal(r.meta.historiqueIndisponible, true);
+  assert.ok(r.meta.erreurs.some((x) => x.source === 'historique'));
+});
+
 test('charger : cache à clé fixe par source, URL rangée dans l\'entrée', async () => {
   const cache = memoire();
   await charger({ lacs, profil, fetchFn: fetchSimule(TABLE), cache, maintenant: t0 });

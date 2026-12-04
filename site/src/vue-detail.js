@@ -14,10 +14,11 @@ import {
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
+  resumeCreneau, dirMoyenne,
 } from './resume.js';
 import { MODELES_HISTORIQUE } from './openmeteo.js';
 import {
-  badge, fleche, iconeAile, texteAiles, plageTexte, ligneVent, sensAffiche, verdict, phraseEvolution,
+  badge, fleche, iconeAile, texteAiles, plageTexte, ligneVent, sensAffiche, verdict, phraseEvolution, roseDesVents,
 } from './composants.js';
 
 // ---------------------------------------------------------------- grille des modèles
@@ -125,7 +126,8 @@ function liensExternes(lac) {
 function resumeSecteurs(e, lac) {
   const tol = e.profil.direction.tolerance_deg;
   const parts = lac.secteurs.map((x) => `${x.nom} (${formatNombre(x.debut, 1)}° à ${formatNombre(x.fin, 1)}°)`);
-  return `Vents favorables : ${parts.join(', ')}, avec une tolérance de ${formatNombre(tol, 1)}°.`;
+  const perso = lac.secteurs_personnalises ? ' (choisis dans vos réglages)' : '';
+  return `Vents favorables${perso} : ${parts.join(', ')}, avec une tolérance de ${formatNombre(tol, 1)}°.`;
 }
 
 function message(e, texte, lien) {
@@ -173,7 +175,35 @@ function barreJour(e, lac, jour) {
 
 // ---------------------------------------------------------------- résumé
 
-function resume(e, c, evs, evolution, pluie) {
+/**
+ * Direction moyenne prévue (degrés) : celle du créneau, sinon celle de la meilleure fenêtre du jour (core.margeJour) ;
+ * { dir, de } avec de = « du créneau » ou « de la meilleure fenêtre », ou null si aucune direction n'est disponible.
+ */
+function directionPrevue(e, c, ctx, serie) {
+  if (!serie) return null;
+  if (c.creneau) {
+    const dir = resumeCreneau(c.creneau, serie, e.profil).dir;
+    return dir === null ? null : { dir, de: 'du créneau' };
+  }
+  const mj = margeJour(serie, c.jour, ctx);
+  if (!mj || mj.debut === null || mj.debut === undefined) return null;
+  const fin = mj.debut + e.profil.creneau.duree_min_h * 3600000;
+  const dir = dirMoyenne(serie.heures.filter((x) => x.t >= mj.debut && x.t < fin).map((x) => x.dir));
+  return dir === null ? null : { dir, de: 'de la meilleure fenêtre' };
+}
+
+/** Petite rose du résumé : secteurs favorables du lac et direction prévue, avec la phrase dite en toutes lettres. */
+function blocRose(e, lac, prevue) {
+  const tol = e.profil.direction.tolerance_deg;
+  const dedans = prevue ? dansSecteurs(prevue.dir, lac.secteurs, tol) : null;
+  return h('div', { class: 'detail-rose' },
+    roseDesVents({ secteurs: lac.secteurs, tolerance: tol, dir: prevue ? prevue.dir : null, taille: 96, titre: `Rose des vents de ${lac.nom}` }),
+    h('p', { class: 'detail-rose-texte' },
+      prevue ? [`Vent du ${formatDirection(prevue.dir)}`, h('br'), dedans ? 'secteur favorable' : 'hors secteur favorable']
+        : 'Direction indisponible'));
+}
+
+function resume(e, c, evs, evolution, pluie, rose) {
   const sens = sensAffiche(c);
   const ailes = texteAiles(e, c);
   const infos = c.creneau ? ligneVent(e, c) : null;
@@ -182,9 +212,10 @@ function resume(e, c, evs, evolution, pluie) {
   const aucun = c.statut === 'aucun' && !c.raisons.includes('jour passé') ? resumeAucun(evs, e.profil) : null;
   const refModele = c.modele ? formatModeleResolution(c.modele) : null;
   return h('div', { class: `detail-tete detail-tete--${c.statut}` },
+    rose,
     h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true }), sens ? fleche(sens) : null,
       sens ? h('span', { class: 'tendance-texte' }, libelleTendance(sens)) : null),
-    h('p', { class: 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c)),
+    h('p', { class: 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c, { enAttente: e.tendancesEnAttente })),
     aucun && refModele ? h('p', { class: 'detail-vent' }, `Prévision ${refModele}`) : null,
     vent ? h('p', { class: 'detail-evol' }, vent) : null,
     c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),
@@ -597,7 +628,7 @@ export function vueDetail(e, lien) {
     enteteHaut(e, lac, c.jour),
     barreJour(e, lac, c.jour),
     orage,
-    resume(e, c, evs, evolution, pluie),
+    resume(e, c, evs, evolution, pluie, blocRose(e, lac, directionPrevue(e, c, ctx, serie))),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
     blocCommentaire(analyseCommentaire),
     heureParHeure(e, c, lac, ctx, idRef),

@@ -6,6 +6,7 @@ import {
   libelleStatut, libelleTendance, symboleTendance, formatIntervalle, formatDirection, formatValeur,
   formatHeure, jourLong, formatNombre, formatMarge,
 } from './texte.js';
+import { dansSecteurs, indicesSecteurs, POINTS_ROSE, PAS_ROSE_DEG } from './core.js';
 import { resumeCreneau, serieDe, nomAile, intervalleVent } from './resume.js';
 
 const FORMES = {
@@ -103,7 +104,7 @@ export function phraseEvolution(ev) {
 }
 
 /** Verdict : une phrase qui dit combien de modèles voient un créneau, construite à partir des modèles de la case. */
-export function verdict(c) {
+export function verdict(c, { enAttente = false } = {}) {
   const couverts = c.parModele.filter((m) => m.couvert);
   const voient = couverts.filter((m) => m.creneau);
   const n = voient.length;
@@ -118,6 +119,7 @@ export function verdict(c) {
     case 'possible':
       if (n === 1) return 'Un seul modèle voit un créneau';
       if (!c.accord) return `${n} modèles voient un créneau, mais pas aux mêmes heures`;
+      if (sens === null && enAttente) return `${n} modèles sur ${t} voient un créneau ; tendances en cours de chargement`;
       if (sens === null) return `${n} modèles sur ${t} voient un créneau, mais il n'y a pas de recul à cette échéance`;
       return `${n} modèles sur ${t} voient un créneau, mais il se recoupe trop peu`;
     case 'doute':
@@ -141,6 +143,98 @@ export function nomAccessible(e, c) {
     if (a) parts.push(`aile ${a}`);
   }
   return parts.join(', ');
+}
+
+// ---------------------------------------------------------------- rose des vents
+
+const ROSE_C = 60; // centre du dessin (viewBox 0 0 120 120)
+const pointRose = (rayon, deg) => {
+  const a = (deg * Math.PI) / 180;
+  return [ROSE_C + rayon * Math.sin(a), ROSE_C - rayon * Math.cos(a)];
+};
+const nombreSvg = (x) => String(Math.round(x * 100) / 100);
+
+/** Secteur annulaire (anneau entre deux rayons) centré sur le point i de la rose, avec une fine séparation. */
+function cheminSecteur(i, rayonInt, rayonExt, ecartDeg = 1.2) {
+  const a0 = i * PAS_ROSE_DEG - PAS_ROSE_DEG / 2 + ecartDeg / 2;
+  const a1 = i * PAS_ROSE_DEG + PAS_ROSE_DEG / 2 - ecartDeg / 2;
+  const [x0, y0] = pointRose(rayonExt, a0);
+  const [x1, y1] = pointRose(rayonExt, a1);
+  const [x2, y2] = pointRose(rayonInt, a1);
+  const [x3, y3] = pointRose(rayonInt, a0);
+  const f = nombreSvg;
+  return `M${f(x0)} ${f(y0)} A${rayonExt} ${rayonExt} 0 0 1 ${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)} A${rayonInt} ${rayonInt} 0 0 0 ${f(x3)} ${f(y3)} Z`;
+}
+
+const LETTRES_ROSE = { 0: 'N', 4: 'E', 8: 'S', 12: 'O' };
+
+function lettresRose(police) {
+  return Object.entries(LETTRES_ROSE).map(([i, lettre]) => {
+    const [x, y] = pointRose(52, Number(i) * PAS_ROSE_DEG);
+    return s('text', { x: nombreSvg(x), y: nombreSvg(y + police * 0.36), class: 'rose-lettre', 'font-size': police, 'text-anchor': 'middle', 'aria-hidden': 'true' }, lettre);
+  });
+}
+
+/**
+ * Rose des vents (SVG, 16 secteurs), d'où vient le vent. Secteurs favorables du lac en plein ; élargissement dû à la
+ * tolérance en clair avec contour en tirets ; le reste en creux. La flèche (facultative) part de la direction prévue et
+ * va vers le centre. Le test « dans un secteur » est celui de core.js (dansSecteurs). Rôle `img`, description dite.
+ * `secteurs` : secteurs du lac ([{ debut, fin }]), `tolerance` : degrés, `dir` : degrés ou null.
+ */
+export function roseDesVents({ secteurs, tolerance = 0, dir = null, taille = 96, titre = 'Rose des vents' }) {
+  const fav = new Set(indicesSecteurs(secteurs, 0));
+  const large = new Set(indicesSecteurs(secteurs, tolerance));
+  const secteursSvg = POINTS_ROSE.map((_, i) => s('path', {
+    d: cheminSecteur(i, 22, 42),
+    class: `rose-sect ${fav.has(i) ? 'rose-sect--fav' : large.has(i) ? 'rose-sect--tol' : 'rose-sect--non'}`,
+  }));
+  const noms = (ens) => POINTS_ROSE.filter((_, i) => ens.has(i)).join(', ');
+  const toleres = new Set([...large].filter((i) => !fav.has(i)));
+  let phrase;
+  const aDir = typeof dir === 'number' && Number.isFinite(dir);
+  if (!aDir) phrase = 'Direction prévue indisponible.';
+  else {
+    const dedans = dansSecteurs(dir, secteurs, tolerance);
+    phrase = `Vent prévu ${formatDirection(dir)}, ${dedans ? 'dans un secteur favorable' : 'hors des secteurs favorables'}.`;
+  }
+  const desc = `${phrase} Secteurs favorables du lac : ${noms(fav) || 'aucun'}${toleres.size ? `, plus ${noms(toleres)} avec la tolérance` : ''}.`;
+  let fleche = null;
+  if (aDir) {
+    fleche = s('g', { class: 'rose-fleche', transform: `rotate(${nombreSvg(dir)} ${ROSE_C} ${ROSE_C})`, 'aria-hidden': 'true' },
+      s('path', { d: `M${ROSE_C} 21 V50 M${ROSE_C - 8} 40 L${ROSE_C} 52 L${ROSE_C + 8} 40`, class: 'rose-fleche-halo' }),
+      s('path', { d: `M${ROSE_C} 21 V50 M${ROSE_C - 8} 40 L${ROSE_C} 52 L${ROSE_C + 8} 40`, class: 'rose-fleche-trait' }));
+  }
+  return s('svg', { class: 'rose', viewBox: '0 0 120 120', width: taille, height: taille, role: 'img', focusable: 'false' },
+    s('title', {}, titre), s('desc', {}, desc), ...secteursSvg, ...lettresRose(15), fleche);
+}
+
+/**
+ * Rose à cliquer (réglages) : chaque point est une case à cocher (clic, Espace ou Entrée). `coches` : ensemble d'indices ;
+ * `surBascule(i)` est appelé au changement (la rose n'a aucun état propre : l'appelant la redessine).
+ * Zone de clic élargie vers l'extérieur pour viser du doigt ; une coche ✓ s'ajoute à la couleur.
+ */
+export function roseChoix({ coches, surBascule, taille = 300, titre = 'Choix des secteurs favorables' }) {
+  const groupes = POINTS_ROSE.map((nom, i) => {
+    const coche = coches.has(i);
+    const [cx, cy] = pointRose(33, i * PAS_ROSE_DEG);
+    const g = s('g', {
+      role: 'checkbox', tabindex: 0, 'data-i': i, 'aria-checked': coche ? 'true' : 'false',
+      'aria-label': `${nom}, ${formatNombre(i * PAS_ROSE_DEG, 1)} degrés`, class: `rose-case${coche ? ' rose-case--coche' : ''}`,
+    },
+    s('path', { d: cheminSecteur(i, 24, 44), class: `rose-sect ${coche ? 'rose-sect--fav' : 'rose-sect--non'}` }),
+    coche ? s('path', {
+      d: `M${nombreSvg(cx - 3.4)} ${nombreSvg(cy)} L${nombreSvg(cx - 0.8)} ${nombreSvg(cy + 2.8)} L${nombreSvg(cx + 3.6)} ${nombreSvg(cy - 3)}`,
+      class: 'rose-coche', 'aria-hidden': 'true',
+    }) : null,
+    s('path', { d: cheminSecteur(i, 18, 60, 0.4), class: 'rose-zone' }));
+    g.addEventListener('click', () => surBascule(i));
+    g.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); surBascule(i); }
+    });
+    return g;
+  });
+  return s('svg', { class: 'rose rose--choix', viewBox: '0 0 120 120', width: taille, height: taille, role: 'group', 'aria-label': titre, focusable: 'false' },
+    ...groupes, ...lettresRose(11));
 }
 
 export { formatNombre, formatValeur };

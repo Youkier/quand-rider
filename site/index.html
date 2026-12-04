@@ -22,7 +22,10 @@
 
   <main id="app" tabindex="-1">
     <noscript><p class="bandeau bandeau--erreur">Cette page a besoin de JavaScript pour calculer les prévisions.</p></noscript>
-    <p class="vide" role="status">Chargement…</p>
+    <section class="chargement">
+      <p class="chargement-titre" role="status">Chargement des prévisions…</p>
+      <ul class="squelette" aria-hidden="true"><li></li><li></li><li></li></ul>
+    </section>
   </main>
 
   <footer class="pied">

@@ -5,7 +5,7 @@
 import { bilan, recommander, validerConfig, jourLocal } from './core.js';
 import { charger, cacheStockage } from './openmeteo.js';
 import { lienProfond, lireLienProfond, formatDateHeure, formatModeleResolution } from './texte.js';
-import { lireReglages, ecrireReglages, construireProfil, lacsVisibles, ecartsVides } from './reglages.js';
+import { lireReglages, ecrireReglages, construireProfil, construireLacs, lacsVisibles, ecartsVides } from './reglages.js';
 import { h, remplacer } from './dom.js';
 import { vueBilan } from './vue-bilan.js';
 import { vueDetail } from './vue-detail.js';
@@ -16,6 +16,9 @@ const params = new URLSearchParams(location.search);
 // Mode exemple : seulement en local (127.0.0.1, localhost), jamais sur le site publié.
 const hoteLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
 const exemple = hoteLocal && (params.get('exemple') === '1' || params.get('exemple') === '2') ? params.get('exemple') : null;
+// Essai du chargement en deux temps, en mode exemple seulement : `historique=attente` (l'historique n'arrive jamais,
+// pour les captures) ou `historique=lent` (il arrive après 1,5 s).
+const essaiHistorique = exemple ? params.get('historique') : null;
 
 function stockageLocal() {
   try { return window.localStorage; } catch { return null; }
@@ -30,10 +33,10 @@ async function lireJson(chemin) {
 // ---------------------------------------------------------------- état
 
 const e = {
-  defauts: null, lacs: [], ecarts: ecartsVides(), profil: null, lacsAffiches: [],
+  defauts: null, lacsBase: [], lacs: [], ecarts: ecartsVides(), profil: null, lacsAffiches: [],
   donnees: { series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: false, erreurs: [] } },
   maintenant: Date.now(), aujourdhui: '', bilan: null, reco: null, message: null, exemple,
-  chargement: true, erreursConfig: [],
+  chargement: true, tendancesEnAttente: false, erreursConfig: [],
 };
 
 const suffixeExemple = exemple ? `exemple=${exemple}` : '';
@@ -65,6 +68,8 @@ function recalculer() {
   const r = construireProfil(e.defauts.profil, e.lacs, e.ecarts);
   e.profil = r.profil;
   if (r.erreurs.length) e.erreursConfig = r.erreurs;
+  // Lacs effectifs : secteurs par défaut + secteurs choisis par le visiteur (les alertes gardent ceux par défaut).
+  e.lacs = construireLacs(e.lacsBase, e.ecarts);
   e.lacsAffiches = lacsVisibles(e.lacs, e.ecarts);
   e.aujourdhui = jourLocal(e.maintenant, e.profil.fuseau);
   const { series, soleil, balises } = e.donnees;
@@ -101,6 +106,10 @@ function bandeaux() {
     bandes.push(h('p', { class: 'bandeau bandeau--exemple' }, 'DONNÉES FICTIVES : vent inventé pour voir tous les statuts. Ne pas se fier à ces prévisions.'));
   }
   for (const m of e.erreursConfig) bandes.push(h('p', { class: 'bandeau bandeau--erreur' }, `Réglages : ${m}`));
+  if (e.tendancesEnAttente) {
+    bandes.push(h('p', { class: 'bandeau bandeau--attente', role: 'status' },
+      'Chargement des tendances… Les flèches, Probable et Doute s\'afficheront dans un instant ; pour l\'instant, au plus Possible.'));
+  }
   if (!e.chargement && e.donnees.meta.historiqueIndisponible) {
     bandes.push(h('p', { class: 'bandeau bandeau--erreur', role: 'status' },
       "Tendances indisponibles : l'historique des prévisions n'a pas pu être chargé. Probable et Doute ne peuvent pas être calculés, les créneaux annoncés restent Possible."));
@@ -124,17 +133,60 @@ function majPied() {
   remplacer(modeles, ids.map((m) => h('li', {}, formatModeleResolution(m))));
 }
 
-function rendreVue(remonter) {
+/** Écran de chargement : dit ce qui se passe, avec un squelette léger à la place de l'accueil. */
+function ecranChargement() {
+  return h('section', { class: 'chargement', 'aria-labelledby': 'titre-chargement' },
+    h('p', { class: 'chargement-titre', id: 'titre-chargement', role: 'status' }, 'Chargement des prévisions…'),
+    h('p', { class: 'aide' }, 'Six lacs, dix jours, plusieurs modèles météo : quelques secondes.'),
+    h('ul', { class: 'squelette', 'aria-hidden': 'true' }, h('li'), h('li'), h('li')));
+}
+
+/** État à garder quand on redessine la même vue avec de nouvelles données : « Plus d'infos » ouverts, listes de choix. */
+function capturerEtat() {
+  const compte = new Map();
+  const cle = (d) => {
+    const t = (d.querySelector('summary') || { textContent: '' }).textContent.trim();
+    const n = compte.get(t) || 0;
+    compte.set(t, n + 1);
+    return `${t}#${n}`;
+  };
+  const ouverts = new Set([...racine.querySelectorAll('details')].filter((d) => d.open).map(cle));
+  const choix = {};
+  for (const sel of racine.querySelectorAll('select[id]')) if (sel.id !== 'choix-lac') choix[sel.id] = sel.value;
+  return { ouverts, choix, y: window.scrollY };
+}
+
+function restaurerEtat(etat) {
+  const compte = new Map();
+  for (const d of racine.querySelectorAll('details')) {
+    const t = (d.querySelector('summary') || { textContent: '' }).textContent.trim();
+    const n = compte.get(t) || 0;
+    compte.set(t, n + 1);
+    if (etat.ouverts.has(`${t}#${n}`)) d.open = true;
+  }
+  for (const [id, valeur] of Object.entries(etat.choix)) {
+    const sel = document.getElementById(id);
+    if (sel && sel.value !== valeur && [...sel.options].some((o) => o.value === valeur)) {
+      sel.value = valeur;
+      sel.dispatchEvent(new Event('change'));
+    }
+  }
+  window.scrollTo(0, etat.y);
+}
+
+/** `conserver` : nouvelles données pour la même vue (position de défilement et éléments ouverts gardés). */
+function rendreVue(remonter, conserver = false) {
   if (!e.defauts) return;
   const p = new URLSearchParams(location.search);
+  const etat = conserver && !e.chargementAffiche ? capturerEtat() : null;
   document.body.classList.toggle('exemple', !!exemple);
   let contenu;
   let titre = 'Quand Rider – où et quand naviguer';
-  if (e.chargement) {
-    contenu = h('p', { class: 'vide', role: 'status' }, 'Chargement des prévisions…');
-  } else if (p.get('reglages') === '1') {
+  if (p.get('reglages') === '1') {
     contenu = vueReglages(e);
     titre = 'Réglages – Quand Rider';
+  } else if (e.chargement) {
+    contenu = ecranChargement();
   } else {
     const lien = lireLienProfond(location.search);
     if (lien) {
@@ -146,6 +198,7 @@ function rendreVue(remonter) {
     }
   }
   remplacer(racine, bandeaux(), contenu);
+  e.chargementAffiche = e.chargement && p.get('reglages') !== '1';
   document.title = titre;
   const lienReglages = document.getElementById('lien-reglages');
   lienReglages.setAttribute('href', e.hrefReglages());
@@ -154,7 +207,19 @@ function rendreVue(remonter) {
     const titreVue = racine.querySelector('h2[tabindex="-1"]') || racine;
     titreVue.focus({ preventScroll: true });
   }
+  if (etat) restaurerEtat(etat);
   majPied();
+}
+
+/** Nouvelles données (prévision courante seule, puis avec l'historique) : calcul puis affichage de la vue en cours. */
+function afficherDonnees(donnees, enAttente) {
+  e.donnees = donnees;
+  e.tendancesEnAttente = enAttente;
+  e.chargement = false;
+  recalculer();
+  // Pas de redessin sous les réglages : un formulaire en cours de saisie ne doit pas être effacé.
+  if (new URLSearchParams(location.search).get('reglages') === '1') { majPied(); return; }
+  rendreVue(false, true);
 }
 
 // ---------------------------------------------------------------- démarrage
@@ -176,6 +241,7 @@ async function demarrer() {
   if (erreurs.length) { erreurFatale(`Configuration invalide : ${erreurs.join(' ; ')}`); return; }
 
   e.defauts = { profil, lacs };
+  e.lacsBase = lacs;
   e.lacs = lacs;
   const lus = lireReglages(exemple ? null : stockageLocal(), profil, lacs);
   e.ecarts = lus.ecarts;
@@ -186,24 +252,33 @@ async function demarrer() {
   window.addEventListener('popstate', () => rendreVue(true));
 
   // Prévisions : toujours pour tous les lacs (même requête, même cache) ; le masquage se fait à l'affichage.
+  // Deux temps : la prévision courante s'affiche dès qu'elle arrive, les tendances (historique) ensuite.
   try {
     if (exemple) {
       const { chargerExemple, MAINTENANT_EXEMPLE } = await import('./exemple.js');
       e.maintenant = MAINTENANT_EXEMPLE;
-      e.donnees = await chargerExemple(exemple, lacs, profil);
-      e.lacs = e.donnees.lacs;
-    } else {
-      const stockage = stockageLocal();
-      e.donnees = await charger({
-        lacs, profil: e.profil, cache: stockage ? cacheStockage(stockage) : null, maintenant: e.maintenant,
-      });
+      const complet = await chargerExemple(exemple, lacs, profil);
+      e.lacsBase = complet.lacs;
+      if (essaiHistorique === 'attente' || essaiHistorique === 'lent') {
+        afficherDonnees({
+          ...complet, series: complet.series.filter((x) => !(x.decalage > 0)),
+          meta: { ...complet.meta, historiqueIndisponible: false, historiqueEnAttente: true },
+        }, true);
+        if (essaiHistorique === 'attente') return;
+        await new Promise((ok) => setTimeout(ok, 1500));
+      }
+      afficherDonnees(complet, false);
+      return;
     }
+    const stockage = stockageLocal();
+    const final = await charger({
+      lacs, profil: e.profil, cache: stockage ? cacheStockage(stockage) : null, maintenant: e.maintenant,
+      surCourant: (partiel) => afficherDonnees(partiel, true),
+    });
+    afficherDonnees(final, false);
   } catch (err) {
-    e.donnees = { series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: true, erreurs: [{ source: 'chargement', message: err.message }] } };
+    afficherDonnees({ series: [], soleil: [], balises: [], meta: { horodatage: {}, historiqueIndisponible: true, erreurs: [{ source: 'chargement', message: err.message }] } }, false);
   }
-  e.chargement = false;
-  recalculer();
-  rendreVue(false);
 }
 
 demarrer();

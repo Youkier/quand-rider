@@ -2,7 +2,7 @@
 // Module pur : aucun accès au DOM, aucun fetch, jamais Date.now(). Les libellés de statut, de modèle,
 // les formats d'heure et le lien profond d'un lac et d'un jour sont définis ici une seule fois.
 
-import { jourLocal, heureLocale, ecartJours } from './core.js';
+import { jourLocal, heureLocale, ecartJours, POINTS_ROSE } from './core.js';
 
 // ---------------------------------------------------------------- lien profond
 
@@ -266,7 +266,7 @@ export function formatDateHeure(t, fuseau) {
 
 // ---------------------------------------------------------------- direction
 
-const POINTS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const POINTS = POINTS_ROSE;
 
 /** Point cardinal (16 points, O pour ouest) d'où vient le vent ; « indisponible » si la direction manque. */
 export function formatDirection(deg) {

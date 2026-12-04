@@ -357,3 +357,39 @@ main { max-width: 64rem; margin: 0 auto; padding: .25rem 1rem 1rem; }
 .puce-jour { width: 80px; min-height: 84px; }
 .puce-sem { font-size: .875rem; }
 .puce-lac { font-size: .75rem; font-weight: 600; line-height: 1.1; text-align: center; padding: 0 .15rem; overflow-wrap: anywhere; }
+
+/* Rose des vents : favorable = plein, élargi par la tolérance = clair à contour en tirets, autre = creux (jamais la couleur seule) */
+.rose { display: block; max-width: 100%; height: auto; overflow: visible; }
+.rose-sect { stroke-width: 1.4; }
+.rose-sect--fav { fill: var(--accent); stroke: var(--accent); }
+.rose-sect--tol { fill: var(--accent); fill-opacity: .22; stroke: var(--accent); stroke-dasharray: 3 2; }
+.rose-sect--non { fill: var(--surface); stroke: var(--bord-fort); }
+.rose-lettre { fill: var(--texte); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 800; }
+.rose-fleche-halo { fill: none; stroke: var(--surface); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.rose-fleche-trait { fill: none; stroke: var(--texte); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.rose-zone { fill: transparent; stroke: none; pointer-events: all; }
+.rose-coche { fill: none; stroke: var(--accent-texte); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rose-case { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.rose-case:focus-visible .rose-sect { stroke: var(--focus); stroke-width: 3; }
+.detail-tete::after { content: ""; display: block; clear: both; }
+.detail-rose { float: right; margin: 0 0 .4rem .7rem; padding: .3rem .4rem .35rem; background: var(--surface); color: var(--texte); border-radius: var(--rayon); border: 1px solid var(--bord); text-align: center; }
+.detail-rose-texte { margin: .1rem 0 0; font-size: .8125rem; font-weight: 700; line-height: 1.25; }
+
+/* Réglages : choix des secteurs favorables par lac */
+.secteurs-lac { border-top: 1px solid var(--bord); padding-top: .6rem; margin-top: .8rem; }
+.secteurs-lac h4 { margin: 0 0 .2rem; color: var(--texte); font-size: 1rem; }
+.rose-choix { display: flex; justify-content: center; margin: .3rem 0; }
+.rose-choix .rose { width: min(100%, 320px); }
+.secteurs-etat { margin: .2rem 0; font-weight: 600; }
+.secteurs-liste { display: grid; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 40rem) { .secteurs-liste { grid-template-columns: repeat(4, 1fr); } }
+
+/* Chargement : écran explicite, squelette léger, bandeau pendant que les tendances arrivent */
+.chargement { padding: .9rem 1rem; margin: .8rem 0; }
+.chargement-titre { font-weight: 800; font-size: 1.1rem; margin: 0 0 .2rem; }
+.squelette { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .6rem; }
+.squelette li { height: 4.2rem; border-radius: var(--rayon); background: var(--indispo-fond); border: 1px solid var(--bord); animation: pulsation 1.4s ease-in-out infinite; }
+.squelette li:first-child { height: 7rem; }
+@keyframes pulsation { 50% { opacity: .45; } }
+.bandeau--attente { background: var(--info-fond); color: var(--info-texte); border: 1px solid currentColor; font-weight: 600; }
+.detail-aile { clear: both; }

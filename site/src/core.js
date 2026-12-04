@@ -89,6 +89,69 @@ export function dansSecteurs(dir, secteurs, toleranceDeg) {
   return false;
 }
 
+// ---------------------------------------------------------------- rose des vents (16 points)
+
+/** Les 16 points de la rose, du nord vers l'est (O pour ouest). Le point i est centré sur i × 22,5°. */
+export const POINTS_ROSE = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+export const PAS_ROSE_DEG = 360 / POINTS_ROSE.length;
+
+/**
+ * Points de la rose (indices 0 à 15) dont le centre est dans les secteurs favorables, tolérance en plus
+ * (0 par défaut : secteurs seuls). Sert à dessiner la rose et à préremplir le choix des secteurs d'un lac.
+ */
+export function indicesSecteurs(secteurs, toleranceDeg = 0) {
+  return POINTS_ROSE.map((_, i) => i).filter((i) => dansSecteurs(i * PAS_ROSE_DEG, secteurs, toleranceDeg));
+}
+
+/** Erreur d'un choix de points de rose (liste d'indices) ou null : au moins un point, entiers de 0 à 15, sans doublon. */
+export function erreurIndicesSecteurs(indices) {
+  if (!Array.isArray(indices) || !indices.length) return 'au moins un secteur doit rester favorable';
+  if (indices.some((i) => !Number.isInteger(i) || i < 0 || i >= POINTS_ROSE.length)) return `secteurs : entiers de 0 à ${POINTS_ROSE.length - 1} attendus`;
+  if (new Set(indices).size !== indices.length) return 'secteurs en double';
+  return null;
+}
+
+/**
+ * Secteurs [{ nom, debut, fin }] d'un choix de points de rose : chaque série de points voisins devient un
+ * secteur qui va du bord du premier point au bord du dernier (un point = 22,5° de large). Les 16 points :
+ * deux demi-cercles (un secteur ne peut pas faire le tour complet). Liste invalide : tableau vide.
+ */
+export function secteursDepuisIndices(indices) {
+  if (erreurIndicesSecteurs(indices)) return [];
+  const n = POINTS_ROSE.length;
+  const coches = new Set(indices);
+  const demi = PAS_ROSE_DEG / 2;
+  const secteur = (premier, dernier) => ({
+    nom: premier === dernier ? POINTS_ROSE[premier] : `${POINTS_ROSE[premier]}–${POINTS_ROSE[dernier]}`,
+    debut: mod360(premier * PAS_ROSE_DEG - demi),
+    fin: mod360(dernier * PAS_ROSE_DEG + demi),
+  });
+  if (coches.size === n) return [secteur(0, n / 2 - 1), secteur(n / 2, n - 1)];
+  const sorties = [];
+  for (let i = 0; i < n; i++) {
+    if (!coches.has(i) || coches.has((i + n - 1) % n)) continue; // début d'une série
+    let j = i;
+    while (coches.has((j + 1) % n)) j = (j + 1) % n;
+    sorties.push(secteur(i, j));
+  }
+  return sorties;
+}
+
+/**
+ * Lacs avec les secteurs choisis par le visiteur : `reglages.secteurs` = { <id du lac>: [indices de points] }.
+ * Un lac sans choix (ou au choix invalide) garde ses secteurs par défaut. Ne modifie rien ; le lac modifié reçoit
+ * `secteurs_personnalises: true`. Les alertes n'appellent pas cette fonction : elles gardent les secteurs par défaut.
+ */
+export function appliquerReglagesLacs(lacs, reglages) {
+  const choix = reglages && typeof reglages === 'object' && reglages.secteurs && typeof reglages.secteurs === 'object'
+    ? reglages.secteurs : {};
+  return lacs.map((lac) => {
+    const indices = Object.hasOwn(choix, lac.id) ? choix[lac.id] : undefined;
+    if (indices === undefined || erreurIndicesSecteurs(indices)) return lac;
+    return { ...lac, secteurs: secteursDepuisIndices(indices), secteurs_personnalises: true };
+  });
+}
+
 /** Plus petite aile dont la plage contient le vent (bornes incluses), quel que soit l'ordre ; sinon null. */
 export function aileConseillee(vent, ailes) {
   if (!estNombre(vent)) return null;
