@@ -1,0 +1,53 @@
+{
+  "cases": {
+    "aydat|2026-12-10": {
+      "plafond": 0,
+      "s": "doute"
+    },
+    "bort|2026-12-11": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "naussac|2026-12-10": {
+      "plafond": 0,
+      "s": "annule"
+    },
+    "naussac|2026-12-11": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "naussac|2026-12-12": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "naussac|2026-12-14": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "pareloup|2026-12-10": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "pareloup|2026-12-11": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "pareloup|2026-12-12": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "pareloup|2026-12-13": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "pareloup|2026-12-14": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "vichy|2026-12-11": {
+      "plafond": 1,
+      "s": "possible"
+    }
+  },
+  "version": 2
+}
