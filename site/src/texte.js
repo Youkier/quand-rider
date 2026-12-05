@@ -79,6 +79,25 @@ export function precisionStatut(statut) {
   }
 }
 
+/**
+ * Raison de la baisse d'un cran du statut (core.statutJour, champ `baisse`) : « Statut baissé : rafales jusqu'à 31 nd »,
+ * « Statut baissé : ressenti −2 °C », ou les deux reliées par « et ». Pas de baisse : null.
+ */
+export function phraseBaisse(baisse) {
+  if (!baisse || !Array.isArray(baisse.causes) || !baisse.causes.length) return null;
+  // Arrondi à l'entier, sauf s'il tombe sur le seuil (30,4 nd ne doit pas s'écrire « 30 nd ») : une décimale alors.
+  const lue = (c) => {
+    const r = Math.round(c.valeur);
+    const surSeuil = Number.isFinite(c.seuil) && (c.type === 'rafales' ? r <= c.seuil : r >= c.seuil);
+    if (!surSeuil) return null;
+    const d = Math.round(c.valeur * 10) / 10;
+    return `${d < 0 ? '−' : ''}${String(Math.abs(d)).replace('.', ',')}`;
+  };
+  const mots = baisse.causes.map((c) => (c.type === 'rafales'
+    ? `rafales jusqu'à ${lue(c) ?? formatNombre(c.valeur)} nd` : `ressenti ${lue(c) ? `${lue(c)} °C` : formatTemp(c.valeur)}`));
+  return `Statut baissé : ${mots.join(' et ')}`;
+}
+
 const LIBELLES_MODELE = {
   arome_hd: 'AROME HD',
   arpege: 'ARPEGE',

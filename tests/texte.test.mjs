@@ -5,7 +5,7 @@ import {
   lienProfond, lireLienProfond, jourValide, libelleStatut, LIBELLES_STATUT, definitionStatut, formatModele,
   formatModeleCourt, formatModeleResolution, resolutionModele, descriptionModele, libelleTendance, symboleTendance, precisionStatut, formatMarge,
   formatNombre, formatValeur, formatIntervalle, formatDuree, formatHeure, formatHeureMinute,
-  formatPlage, libelleCiel, libellePalier, libellePalierCourt, messagePalier, formatTemp, formatTempIntervalle, phraseMeteo, distanceJour, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
+  formatPlage, libelleCiel, libellePalier, libellePalierCourt, messagePalier, formatTemp, formatTempIntervalle, phraseMeteo, phraseBaisse, distanceJour, jourCourt, jourMoyen, jourLong, jourRelatif, formatDateHeure, formatDirection,
 } from '../site/src/texte.js';
 import { FUSEAU, ts } from './aide.mjs';
 
@@ -239,4 +239,18 @@ test('phraseMeteo : ligne de la carte, modèle nommé, emprunt, averse, valeurs 
   assert.equal(nd.texte, 'ciel indisponible · température n/d');
   assert.equal(nd.inconnues, '2 heures sans donnée');
   assert.equal(phraseMeteo(null, FUSEAU), null);
+});
+
+test('phraseBaisse : rafales, froid, les deux, pas de baisse', () => {
+  const r = { type: 'rafales', valeur: 31.2, seuil: 30 };
+  const f = { type: 'froid', valeur: 2.4, seuil: 9 };
+  assert.equal(phraseBaisse({ de: 'go', causes: [r] }), "Statut baissé : rafales jusqu'à 31 nd");
+  assert.equal(phraseBaisse({ de: 'probable', causes: [f] }), 'Statut baissé : ressenti 2 °C');
+  assert.equal(phraseBaisse({ de: 'go', causes: [{ ...f, valeur: -1.6 }] }), 'Statut baissé : ressenti −2 °C');
+  assert.equal(phraseBaisse({ de: 'go', causes: [r, f] }), "Statut baissé : rafales jusqu'à 31 nd et ressenti 2 °C");
+  // Arrondi qui tomberait sur le seuil : une décimale, pour ne pas écrire la valeur du seuil.
+  assert.equal(phraseBaisse({ de: 'go', causes: [{ ...r, valeur: 30.4 }] }), "Statut baissé : rafales jusqu'à 30,4 nd");
+  assert.equal(phraseBaisse({ de: 'go', causes: [{ ...f, valeur: 8.6 }] }), 'Statut baissé : ressenti 8,6 °C');
+  assert.equal(phraseBaisse(null), null);
+  assert.equal(phraseBaisse({ de: 'go', causes: [] }), null);
 });

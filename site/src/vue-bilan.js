@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { recommander, margeJour, distanceSignee } from './core.js';
 import {
-  definitionStatut, libelleTendance, libelleStatut, precisionStatut, formatDateHeure, formatDuree, formatNombre,
+  definitionStatut, phraseBaisse, libelleTendance, libelleStatut, precisionStatut, formatDateHeure, formatDuree, formatNombre,
   jourLong, jourRelatif, jourCourt, jourMoyen, formatModele,
 } from './texte.js';
 import { donneesPerimees, alerteAile, serieDe } from './resume.js';
@@ -32,10 +32,11 @@ function carteHeros(e, c) {
     h('span', { class: 'heros-lac' }, nomLac(e, c.lac)),
     h('span', { class: 'heros-heures' }, plageTexte(c.creneau, e.profil.fuseau), aile(e, c)),
     h('span', { class: 'heros-vent' }, l.texte),
+    c.baisse ? h('span', { class: 'baisse' }, phraseBaisse(c.baisse)) : null,
     ligneMeteo(meteoDeCase(e, c), e.profil.fuseau, { masquerCiel: true }),
     alerte ? h('span', { class: 'alerte-aile' }, alerte.texte) : null,
     h('span', { class: 'heros-bas' },
-      h('span', { class: 'heros-precision' }, precisionStatut(c.statut),
+      h('span', { class: 'heros-precision' }, precisionStatut(c.baisse ? c.baisse.de : c.statut),
         sens ? [' · ', fleche(sens, { decorative: true }), ` ${libelleTendance(sens)}`] : null),
       h('span', { class: 'voir-detail', 'aria-hidden': 'true' }, 'Voir le détail ›')));
 }

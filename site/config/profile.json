@@ -52,7 +52,9 @@
   "statuts": {
     "balise_tolerance_go_nd": 3,
     "modeles_min_probable": 2,
-    "chevauchement_min_h": 2
+    "chevauchement_min_h": 2,
+    "rafales_au_dessus_plage_nd": 5,
+    "ressenti_min_c": 9
   },
   "affichage": {
     "proche_haut_aile_nd": 2,

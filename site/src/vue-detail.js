@@ -11,7 +11,7 @@ import {
 import {
   libelleTendance, libelleStatut, formatModele, formatModeleResolution, formatModeleCourt, descriptionModele,
   formatNombre, formatDuree, formatValeur, formatIntervalle, formatHeure, formatHeureMinute, formatDirection, formatDateHeure, formatMarge,
-  jourLong, jourCourt, jourMoyen, distanceJour, phraseAnalyse, detailAnalyse, phraseMeteo,
+  jourLong, jourCourt, jourMoyen, distanceJour, phraseBaisse, phraseAnalyse, detailAnalyse, phraseMeteo,
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
@@ -218,6 +218,7 @@ function resume(e, c, evs, evolution, pluie, rose) {
     h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true }), sens ? fleche(sens) : null,
       sens ? h('span', { class: 'tendance-texte' }, libelleTendance(sens)) : null),
     h('p', { class: 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c, { enAttente: e.tendancesEnAttente })),
+    c.baisse ? h('p', { class: 'baisse' }, phraseBaisse(c.baisse)) : null,
     aucun && refModele ? h('p', { class: 'detail-vent' }, `Prévision ${refModele}`) : null,
     vent ? h('p', { class: 'detail-evol' }, vent) : null,
     c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),

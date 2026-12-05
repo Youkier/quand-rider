@@ -52,6 +52,10 @@ test('validerConfig détecte les erreurs', () => {
     'tendance.seuil_nd_par_jour', 'tendance.jours_compares', 'previsions.portee_jours', 'previsions.modele_go']) {
     assert.ok(e2.some((m) => m.includes(attendu)), attendu);
   }
+  const extremes = validerConfig(appliquerReglages(profil, { statuts: { rafales_au_dessus_plage_nd: -1, ressenti_min_c: null } }), lacs);
+  assert.ok(extremes.some((m) => m.includes('statuts.rafales_au_dessus_plage_nd')));
+  assert.ok(extremes.some((m) => m.includes('statuts.ressenti_min_c')));
+  assert.equal(validerConfig(profil, lacs).length, 0);
   assert.ok(validerConfig(appliquerReglages(profil, { previsions: { modeles: ['a', 'a'], modele_go: 'a' } }), lacs)
     .some((m) => m.includes('previsions.modeles')));
   for (const attendu of ['fuseau invalide', 'note_qualite.poids.duree', 'latitude invalide', 'hors [0, 360[', 'largeur nulle', 'id en double', 'temps de route absent']) {

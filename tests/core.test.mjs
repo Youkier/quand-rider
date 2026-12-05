@@ -707,6 +707,89 @@ test('Go : indépendant de l\'ordre des séries', () => {
   assert.equal(statutJour([arpege(J, plage(13, 16)), arome(J, plage(13, 16))], J, cs()).statut, 'go');
 });
 
+// ------------------------------------------------------------ conditions extrêmes : le statut baisse d'un cran
+const SEUIL_RAFALES = vmax + profil.statuts.rafales_au_dessus_plage_nd;
+const SEUIL_RESSENTI = profil.statuts.ressenti_min_c;
+// Série avec vent moyen central, `temp` partout (air doux par défaut : ressenti = air) ; `surBonnes` : champs des heures navigables.
+const sx = (jour, modele, bonnes, surBonnes = {}, temp = 20, decalage = 0) =>
+  serie(L, modele, jourComplet(L, jour, bonnes, { temp }, { vent: 15, rafales: 17, ...surBonnes }), decalage);
+const goX = (surBonnes, temp) => statutJour([sx(J, 'arome_hd', plage(13, 16), surBonnes, temp)], J, cs());
+const probableX = (surBonnes, temp) => statutJour([
+  sx(J1, 'arome_hd', plage(12, 15), surBonnes, temp), sx(J1, 'arpege', plage(13, 16), surBonnes, temp),
+  sx(J1, 'arome_hd', plage(12, 15), surBonnes, temp, 2), sx(J1, 'arpege', plage(13, 16), surBonnes, temp, 2),
+], J1, cl());
+
+test('conditions extrêmes : sans cause, rien ne baisse', () => {
+  const s = goX({});
+  assert.equal(s.statut, 'go');
+  assert.equal(s.baisse, null);
+});
+
+test('conditions extrêmes : Go -> Probable par les rafales, avec la raison', () => {
+  const s = goX({ rafales: SEUIL_RAFALES + 1 });
+  assert.equal(s.statut, 'probable');
+  assert.deepEqual(s.baisse, { de: 'go', causes: [{ type: 'rafales', valeur: SEUIL_RAFALES + 1, seuil: SEUIL_RAFALES }] });
+  assert.ok(s.raisons.includes(`rafales jusqu'à ${SEUIL_RAFALES + 1} nd`));
+  assert.equal(s.creneau.debut, ts(J, 13)); // les heures restent navigables : seul le statut baisse
+  assert.equal(s.creneau.duree, 4);
+});
+
+test('conditions extrêmes : Probable -> Possible par le froid', () => {
+  assert.equal(probableX({}).statut, 'probable');
+  const s = probableX({}, 5); // 5 °C et 15 nd : ressenti bien sous le seuil
+  assert.equal(s.statut, 'possible');
+  assert.equal(s.baisse.de, 'probable');
+  assert.deepEqual(s.baisse.causes.map((c) => c.type), ['froid']);
+  assert.ok(s.baisse.causes[0].valeur < SEUIL_RESSENTI);
+  assert.ok(s.raisons.some((r) => /^ressenti (−)?\d+ °C$/.test(r)));
+});
+
+test('conditions extrêmes : les deux causes à la fois, un seul cran', () => {
+  const s = goX({ rafales: SEUIL_RAFALES + 6 }, 5);
+  assert.equal(s.statut, 'probable'); // Go -> Probable, pas Possible
+  assert.deepEqual(s.baisse.causes.map((c) => c.type), ['rafales', 'froid']);
+  assert.equal(s.raisons.filter((r) => r.startsWith('rafales') || r.startsWith('ressenti')).length, 2);
+});
+
+test('conditions extrêmes : Possible reste Possible', () => {
+  const j = jourPlus(10);
+  const s = statutJour([sx(j, 'gem', plage(12, 15), { rafales: SEUIL_RAFALES + 6 }, 5)], j, cl());
+  assert.equal(s.statut, 'possible');
+  assert.equal(s.baisse, null);
+});
+
+test('conditions extrêmes : rafales ou ressenti inconnus ne baissent rien', () => {
+  const s = goX({ rafales: null }, null);
+  assert.equal(s.statut, 'go');
+  assert.equal(s.baisse, null);
+  assert.equal(goX({ rafales: null }).statut, 'go');
+});
+
+test('conditions extrêmes : rafale pile au seuil ne baisse rien, juste au-dessus oui', () => {
+  assert.equal(goX({ rafales: SEUIL_RAFALES }).statut, 'go');
+  assert.equal(goX({ rafales: SEUIL_RAFALES + 0.1 }).statut, 'probable');
+});
+
+test('conditions extrêmes : seuils réglables', () => {
+  const lache = { ...cs(), profil: appliquerReglages(profil, { statuts: { rafales_au_dessus_plage_nd: 20, ressenti_min_c: -50 } }) };
+  const s = statutJour([sx(J, 'arome_hd', plage(13, 16), { rafales: SEUIL_RAFALES + 6 }, 5)], J, lache);
+  assert.equal(s.statut, 'go');
+});
+
+test('conditions extrêmes : recommander et changements utilisent le statut baissé', () => {
+  const lacsB = [lac(L)];
+  const etat = (extra) => bilan({
+    lacs: lacsB, profil, series: [sx(J, 'arome_hd', plage(13, 16), extra)], soleil: [soleil(L, joursLongs)], balises: [], maintenant: ts(J, 7),
+  });
+  const calme = etat({});
+  const rude = etat({ rafales: SEUIL_RAFALES + 5 });
+  assert.equal(recommander(calme, profil).principal.statut, 'go');
+  assert.equal(recommander(rude, profil).principal.statut, 'probable');
+  const ch = changements({}, rude);
+  assert.equal(ch.aNotifier.find((x) => x.jour === J).statut, 'probable');
+  assert.equal(ch.nouvelEtat[`${L}|${J}`], 'probable');
+});
+
 // Deux modèles (AROME, ARPEGE) sur J+1 : créneaux `a` et `b`, vent `v` maintenant, `vh` au run d'hier (décalage 2).
 const paire = (a, b, v = 15, vh = 15, hist = true) => [
   sv(J1, 'arome_hd', v, 0, a), sv(J1, 'arpege', v, 0, b),
@@ -852,7 +935,7 @@ test('bilan : une case par lac et par jour (J à J+10), forme d\'une case', () =
   const c = b.lacs.find((l) => l.id === 'aydat').cases.find((x) => x.jour === J1);
   assert.equal(c.statut, 'probable');
   assert.deepEqual(Object.keys(c).sort(),
-    ['accord', 'creneau', 'jour', 'lac', 'modele', 'parModele', 'raisons', 'statut', 'tendance']);
+    ['accord', 'baisse', 'creneau', 'jour', 'lac', 'modele', 'parModele', 'raisons', 'statut', 'tendance']);
   assert.deepEqual(Object.keys(c.tendance).sort(), ['pente', 'sens']);
   assert.equal(c.parModele.length, profil.previsions.modeles.length);
   const am = c.parModele.find((m) => m.modele === 'arome_hd');

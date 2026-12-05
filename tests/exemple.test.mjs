@@ -54,3 +54,11 @@ test('?exemple=2 : Go, Probable avec ↗, Possible sans flèche à J+7 ou plus, 
   const m = probable.parModele.find((x) => x.modele === 'ecmwf_ifs').marges;
   assert.ok(m[0] > m[1] && m[1] > m[2]);
 });
+
+test('?exemple=2 : une baisse de statut par les rafales et une par le froid', async () => {
+  const { b } = await charger('2');
+  const baisses = b.lacs.flatMap((l) => l.cases).filter((c) => c.baisse);
+  assert.ok(baisses.some((c) => c.baisse.causes.some((x) => x.type === 'rafales')), 'rafales');
+  assert.ok(baisses.some((c) => c.baisse.causes.some((x) => x.type === 'froid')), 'froid');
+  for (const c of baisses) assert.ok(['probable', 'possible'].includes(c.statut));
+});

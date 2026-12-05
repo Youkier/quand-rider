@@ -780,8 +780,60 @@ function creneauDeAccord(accord, heures, lacId, jour, profil) {
  * (annule : + anciensModeles, les modèles qui voyaient un créneau hier)
  * parModele : [{ modele, couvert, creneau (meilleur du modèle | null), marges[4], pente, perdu }].
  * Statuts : go, probable, possible, doute, annule, aucun, indisponible (règles : docs/refonte-tendances.md).
+ * Conditions extrêmes (décision de Mathieu, 2026-12-05) : voir abaisserStatut ; `baisse` = { de, causes } ou null.
  */
 export function statutJour(seriesLac, jour, ctx) {
+  return abaisserStatut(statutJourBrut(seriesLac, jour, ctx), seriesLac, ctx);
+}
+
+const STATUT_INFERIEUR = { go: 'probable', probable: 'possible' };
+
+/** Valeur arrondie avec un vrai signe moins, pour les raisons (« −2 », « 31 »). */
+const entierSigne = (x) => { const r = Math.round(x); return `${r < 0 ? '−' : ''}${Math.abs(r)}`; };
+
+/**
+ * Conditions extrêmes : le statut baisse d'UN cran (go -> probable, probable -> possible ; possible, doute, annulé, aucun et
+ * indisponible ne bougent pas) si, sur le créneau affiché et d'après son modèle de référence, (a) la rafale maximale dépasse de
+ * plus de statuts.rafales_au_dessus_plage_nd le haut de la plage totale des ailes (strictement), ou (b) le ressenti le plus bas
+ * est sous statuts.ressenti_min_c (strictement). Un seul cran même si les deux causes se cumulent. Une valeur inconnue ne baisse
+ * rien. Les heures restent navigables (règle n° 5) : seul le statut change. Ajoute `baisse` = { de, causes:[{ type:'rafales',
+ * valeur, seuil } | { type:'froid', valeur, seuil }] } (null sinon) et les raisons lisibles.
+ */
+function abaisserStatut(res, seriesLac, ctx) {
+  const { profil } = ctx;
+  const sortie = { ...res, baisse: null };
+  const inferieur = STATUT_INFERIEUR[res.statut];
+  if (!inferieur || !res.creneau || !res.modele) return sortie;
+  const { debut, fin } = res.creneau;
+  const causes = [];
+
+  const haut = Math.max(...profil.ailes.map((a) => a.vent_max_nd));
+  const seuilRafales = haut + profil.statuts.rafales_au_dessus_plage_nd;
+  const serie = (seriesLac || []).find((x) => x.modele === res.modele && (x.decalage ?? 0) === 0);
+  const rafales = serie ? serie.heures.filter((x) => x.t >= debut && x.t < fin && estNombre(x.rafales)).map((x) => x.rafales) : [];
+  const rafaleMax = rafales.length ? Math.max(...rafales) : null;
+  if (rafaleMax !== null && rafaleMax > seuilRafales) causes.push({ type: 'rafales', valeur: rafaleMax, seuil: seuilRafales });
+
+  const m = meteoCreneau(seriesLac, res.modele, debut, fin, { profil, emprunterCiel: false });
+  if (m.ressentiMin !== null && m.ressentiMin < profil.statuts.ressenti_min_c) {
+    causes.push({ type: 'froid', valeur: m.ressentiMin, seuil: profil.statuts.ressenti_min_c });
+  }
+  if (!causes.length) return sortie;
+
+  // Arrondi à l'entier, sauf s'il tombe sur le seuil (30,4 nd ne doit pas s'écrire « 30 nd ») : une décimale alors.
+  const valeurLue = (c) => {
+    const r = Math.round(c.valeur);
+    const surSeuil = c.type === 'rafales' ? r <= c.seuil : r >= c.seuil;
+    if (!surSeuil) return entierSigne(c.valeur);
+    const d = Math.round(c.valeur * 10) / 10;
+    return `${d < 0 ? '−' : ''}${String(Math.abs(d)).replace('.', ',')}`;
+  };
+  const raisons = causes.map((c) => (c.type === 'rafales'
+    ? `rafales jusqu'à ${valeurLue(c)} nd` : `ressenti ${valeurLue(c)} °C`));
+  return { ...sortie, statut: inferieur, raisons: [...res.raisons, ...raisons], baisse: { de: res.statut, causes } };
+}
+
+function statutJourBrut(seriesLac, jour, ctx) {
   const { profil, maintenant } = ctx;
   const lacId = ctx.lac ? ctx.lac.id : (seriesLac[0] ? seriesLac[0].lac : null);
   const d = ecartJours(jourLocal(maintenant, profil.fuseau), jour);
@@ -1398,6 +1450,8 @@ export function validerConfig(profil, lacs) {
   for (const k of ['modeles_min_probable', 'chevauchement_min_h']) {
     if (!Number.isInteger(st[k]) || st[k] < 1) e.push(`statuts.${k} invalide`);
   }
+  if (!positifOuNul(st.rafales_au_dessus_plage_nd)) e.push('statuts.rafales_au_dessus_plage_nd invalide');
+  if (!estNombre(st.ressenti_min_c)) e.push('statuts.ressenti_min_c invalide');
   const af = profil.affichage || {};
   for (const k of ['proche_haut_aile_nd', 'ecart_confortable_nd', 'age_donnees_max_h', 'convergence_ecart_nd', 'ecart_isole_nd']) {
     if (!positif(af[k])) e.push(`affichage.${k} invalide`);

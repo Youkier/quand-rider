@@ -40,7 +40,7 @@ Demande de Mathieu : « voir visuellement la température et si ça caille ou pa
   - le nom du palier et son message ;
   - dans l'heure par heure, une rangée par heure : ciel, température, ressenti, pluie ;
   - les mentions « Météo : <modèle> » et « ciel : <modèle> » s'il est emprunté.
-- **Pictos** : SVG inline 24 × 24 pour soleil, nuage, pluie, bruine, neige, brouillard, orage (en rouge) et ciel n/d (nuage en pointillé). Le froid a ses propres pictos : thermomètre à un trait pour Doux, à deux traits pour Frais, bonhomme emmitouflé pour Ça caille et Gelé. Chaque picto est `aria-hidden`, toujours accompagné d'un mot.
+- **Pictos** : SVG inline 24 × 24 pour soleil, nuage, pluie, bruine, neige, brouillard, orage (en rouge) et ciel n/d (nuage en pointillé). Le froid a ses propres pictos (choix de Mathieu, 2026-12-05) : soleil pour Doux, demi-soleil sur l'horizon pour Frais, un flocon pour Ça caille, deux flocons pour Gelé. Le grand bonhomme du détail reste. Chaque picto est `aria-hidden`, toujours accompagné d'un mot.
 - **Teintes des paliers** (fond / texte), proposées par l'ergonome. Les contrastes sont à recalculer.
 
   | Palier | Clair | Sombre |
@@ -49,3 +49,7 @@ Demande de Mathieu : « voir visuellement la température et si ça caille ou pa
   | Frais | #d6e8f7 / #0f3556 | #173049 / #cfe6fb |
   | Ça caille | #c5d9f2 / #0a2a52 | #1b3558 / #dbe8fb |
   | Gelé | #1d3557 / #fff | #e6f0ff / #0d2340 |
+
+## Conditions extrêmes (décision de Mathieu, 2026-12-05)
+
+Le statut baisse d'un cran (Go -> Probable, Probable -> Possible ; Possible, Doute, Annulé, Aucun inchangés), une seule fois même si les deux causes se cumulent, si sur le créneau affiché : (a) la rafale maximale de la série du modèle de référence dépasse de plus de `statuts.rafales_au_dessus_plage_nd` (5 nd) le haut de la plage totale des ailes (25 nd, donc rafale > 30 nd), ou (b) le ressenti le plus bas est sous `statuts.ressenti_min_c` (9 °C). Une donnée inconnue ne baisse rien. Les heures restent navigables (règle n° 5). Le champ `baisse` de `statutJour` donne le statut d'origine et les causes ; la page écrit « Statut baissé : rafales jusqu'à 31 nd » (carte « Meilleur créneau » et détail).

@@ -5,7 +5,7 @@ import { h, s } from './dom.js';
 import {
   libelleStatut, libelleTendance, symboleTendance, formatIntervalle, formatDirection, formatValeur,
   formatHeure, jourLong, formatNombre, formatMarge, phraseMeteo, libelleCiel, libellePalier, libellePalierCourt, messagePalier,
-  formatTemp,
+  formatTemp, phraseBaisse,
 } from './texte.js';
 import { dansSecteurs, indicesSecteurs, POINTS_ROSE, PAS_ROSE_DEG, meteoCreneau } from './core.js';
 import { resumeCreneau, serieDe, nomAile, intervalleVent } from './resume.js';
@@ -111,7 +111,8 @@ export function verdict(c, { enAttente = false } = {}) {
   const t = couverts.length;
   const pluriel = (x) => (x > 1 ? 's' : '');
   const sens = c.tendance && c.tendance.sens;
-  switch (c.statut) {
+  // Statut baissé par les conditions extrêmes : les modèles se lisent d'après le statut d'origine ; la baisse a sa propre ligne.
+  switch (c.baisse ? c.baisse.de : c.statut) {
     case 'go': return n > 1
       ? `AROME confirme le créneau, ${n - 1} autre${pluriel(n - 1)} modèle${pluriel(n - 1)} sur ${t - 1} le voi${n - 1 > 1 ? 'ent' : 't'} aussi`
       : 'AROME confirme le créneau, aucun autre modèle ne le voit';
@@ -135,6 +136,8 @@ export function verdict(c, { enAttente = false } = {}) {
 /** Nom accessible complet d'une case : « Aydat, mercredi 2 décembre, Go, s'améliore, 10 h à 18 h, aile 7 m ». */
 export function nomAccessible(e, c) {
   const parts = [titreCase(e, c), libelleStatut(c.statut)];
+  const baisse = phraseBaisse(c.baisse);
+  if (baisse) parts.push(baisse);
   if (sensAffiche(c)) parts.push(libelleTendance(sensAffiche(c)));
   if (c.statut === 'annule') parts.push(raisonAnnule(c));
   if (c.creneau) {
@@ -262,22 +265,30 @@ export function pictoCiel(ciel, taille = 24) {
   return s('svg', { class: `picto picto--ciel picto--${k}`, viewBox: '0 0 24 24', width: taille, height: taille, 'aria-hidden': 'true', focusable: 'false' }, ...PICTOS_CIEL[k]());
 }
 
-const thermometre = (graduations) => [
-  s('path', { d: 'M10 14.2 V5 A2 2 0 0 1 14 5 V14.2 A4 4 0 1 1 10 14.2 Z', ...TRAIT }),
-  s('path', { d: 'M12 9 V17.5', ...TRAIT, 'stroke-width': 2.4 }),
-  s('circle', { cx: 12, cy: 18, r: 1.9, fill: 'currentColor' }),
-  s('path', { d: graduations === 1 ? 'M16.5 7.5 H19' : 'M16.5 5.5 H19 M16.5 9.5 H19', ...TRAIT })];
-const emmitoufle = (flocon) => [
-  s('circle', { cx: 12, cy: 10.5, r: 4.2, ...TRAIT }),
-  s('path', { d: 'M7.6 9.4 A4.6 4.6 0 0 1 16.4 9.4 Z', fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linejoin': 'round' }),
-  s('circle', { cx: 12, cy: 4.2, r: 1.3, fill: 'currentColor' }),
-  s('path', { d: 'M6 22.5 V19 A6 4 0 0 1 18 19 V22.5', ...TRAIT }),
-  flocon ? s('path', { d: 'M20.5 3 V8 M18 5.5 H23 M18.8 3.8 L22.2 7.2 M22.2 3.8 L18.8 7.2', ...TRAIT, 'stroke-width': 1.2 }) : null];
+// Pictos du froid : soleil (Doux), demi-soleil sur l'horizon (Frais), un flocon (Ça caille), deux flocons (Gelé).
+const arrondi = (x) => Math.round(x * 100) / 100;
+const branchesFlocon = (cx, cy, r) => {
+  const dx = arrondi(r * 0.866);
+  const dy = arrondi(r / 2);
+  return `M${cx} ${cy - r} V${cy + r} M${arrondi(cx - dx)} ${cy - dy} L${arrondi(cx + dx)} ${cy + dy} M${arrondi(cx + dx)} ${cy - dy} L${arrondi(cx - dx)} ${cy + dy}`;
+};
+const soleilPlein = () => [
+  s('circle', { cx: 12, cy: 12, r: 4.6, fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1 }),
+  s('path', { d: 'M12 2.5 V5.2 M12 18.8 V21.5 M2.5 12 H5.2 M18.8 12 H21.5 M5.3 5.3 L7.2 7.2 M16.8 16.8 L18.7 18.7 M18.7 5.3 L16.8 7.2 M7.2 16.8 L5.3 18.7', ...TRAIT, 'stroke-width': 2 })];
+const demiSoleil = () => [
+  s('path', { d: 'M6.6 17 A5.4 5.4 0 0 1 17.4 17 Z', fill: 'currentColor', stroke: 'currentColor', 'stroke-width': 1, 'stroke-linejoin': 'round' }),
+  s('path', { d: 'M12 4.5 V7 M4.4 8.8 L6.2 10.4 M19.6 8.8 L17.8 10.4 M2.8 14 H4.6 M19.4 14 H21.2', ...TRAIT, 'stroke-width': 2 }),
+  s('path', { d: 'M2.5 20 H21.5', ...TRAIT, 'stroke-width': 2 })];
 const PICTOS_FROID = {
-  doux: () => thermometre(1), frais: () => thermometre(2), caille: () => emmitoufle(false), gele: () => emmitoufle(true),
+  doux: soleilPlein,
+  frais: demiSoleil,
+  caille: () => [s('path', { d: branchesFlocon(12, 12, 9.5), ...TRAIT, 'stroke-width': 2.2 })],
+  gele: () => [
+    s('path', { d: branchesFlocon(8.5, 14.5, 6.6), ...TRAIT, 'stroke-width': 2.2 }),
+    s('path', { d: branchesFlocon(17.5, 6.5, 4.3), ...TRAIT, 'stroke-width': 2 })],
 };
 
-/** Picto du froid (SVG 24 px, décoratif) : thermomètre à un trait (Doux), à deux traits (Frais), bonhomme emmitouflé (Ça caille, Gelé). */
+/** Picto du froid (SVG 24 px, décoratif) : soleil (Doux), demi-soleil (Frais), un flocon (Ça caille), deux flocons (Gelé). */
 export function pictoFroid(palier, taille = 24) {
   const k = PICTOS_FROID[palier] ? palier : null;
   const dessin = k ? PICTOS_FROID[k]() : [s('path', { d: 'M5 12 H19', ...TRAIT, 'stroke-dasharray': '2.6 2.4' })];

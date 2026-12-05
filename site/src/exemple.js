@@ -75,6 +75,11 @@ const TEMP_JOUR = [1, 8.5, 11, 6, 12, 10, 10, 18, 12.5, 14, 14];
 // Code météo WMO de la journée (hors AROME) : 2 partiellement nuageux, 3 couvert, 51 bruine, 45 brouillard, 0 dégagé.
 const CODE_JOUR = { 0: 0, 1: 2, 2: 3, 3: 3, 4: 51, 7: 0, 8: 45 };
 // Pluie fictive par lac et jour : { heure locale: mm }. Averse d'une heure à Aydat (jour 1), pluie de 10 h à 17 h à Vichy (jour 2).
+// Température de base (°C) imposée à un lac un jour donné (remplace TEMP_JOUR) : pour que le Go d'Aydat et le Probable de Bort restent
+// « tels quels » (un ressenti sous 9 °C baisserait leur statut). Le froid fait baisser Mallet le jour 0 (Gelé).
+const TEMP_LAC = { aydat: { 0: 14, 1: 14 }, bort: { 1: 14 } };
+// Rafales fictives (nœuds, sur les heures navigables) d'un lac un jour donné : Bort le jour 1 (rafales au-dessus de 30 nd).
+const RAFALES_LAC = { bort: { 1: 33 } };
 const PLUIE_LAC = {
   aydat: { 1: { 14: 2.4 } },
   vichy: { 2: { 10: 0.8, 11: 0.9, 12: 1.1, 13: 0.9, 14: 0.8, 15: 0.7, 16: 0.7, 17: 0.6 } },
@@ -119,8 +124,9 @@ function heuresDuJour(lac, modele, k, spec, j, complet) {
     if (complet) {
       const orage = spec && spec.orage && spec.orage.includes(hl);
       const pluie = pluieA(modele, k, hl, lac.id);
-      const temp = (TEMP_JOUR[k] ?? 5) + Math.max(0, hl - 8) / 2;
-      Object.assign(o, { rafales: vent + 4, temp, pluie, cape: orage ? 1500 : 0 });
+      const temp = ((TEMP_LAC[lac.id] || {})[k] ?? TEMP_JOUR[k] ?? 5) + Math.max(0, hl - 8) / 2;
+      const rafales = navig && (RAFALES_LAC[lac.id] || {})[k] ? RAFALES_LAC[lac.id][k] : vent + 4;
+      Object.assign(o, { rafales, temp, pluie, cape: orage ? 1500 : 0 });
       if (modele !== 'arome_hd') {
         const pluvieux = PLUIE_LAC[lac.id] && PLUIE_LAC[lac.id][k];
         o.code = orage ? 95 : pluvieux ? (pluie >= 0.5 ? 63 : 3) : (CODE_JOUR[k] ?? 0);
