@@ -70,3 +70,4 @@ Une ligne ou deux par décision : date, décision, raison.
   - tests lancés avant les alertes.
 
 - **2026-12-05** — Notification ntfy raccourcie à la demande de Mathieu (« beaucoup trop long ») : seulement les jours, un statut par jour (le meilleur de tous les lacs, bilan complet compris, pour ne pas annoncer « Annulé » quand un autre lac reste en Go), une ligne par statut ; le détail est sur la page. Le pied (balise, règles du plan d'eau, modèle) reste.
+- **2026-12-05** — Confirmé par Mathieu : un créneau qui repasse de Doute à Possible est de nouveau annoncé (comportement actuel de core.changements). Pause GitHub après 60 jours d'inactivité : à surveiller pendant le rodage, rien à faire pour l'instant.
