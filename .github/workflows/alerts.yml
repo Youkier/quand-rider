@@ -12,6 +12,7 @@
 # Il n'est donné qu'à l'étape d'envoi et n'est jamais affiché (le script le masque, l'envoi le met dans le corps JSON).
 #
 # Lancement à la main : à blanc par défaut (rien n'est envoyé, l'état n'est pas écrit).
+# Option « test » : envoie les créneaux du moment comme au premier passage, sans lire ni écrire la vraie mémoire.
 # Actions épinglées par empreinte de commit, mêmes versions que pages.yml (vérifiées le 2026-12-03).
 
 name: Alertes ntfy
@@ -31,6 +32,10 @@ on:
         default: '18h'
       envoyer:
         description: "Envoyer réellement la notification et enregistrer l'état"
+        type: boolean
+        default: false
+      test:
+        description: "Test : envoyer les créneaux du moment avec une mémoire vide, sans lire ni écrire la vraie mémoire"
         type: boolean
         default: false
 
@@ -54,6 +59,8 @@ jobs:
       # ni de la valeur de github.event.schedule ni d'un cron en retard. Lancement à la main : le choix saisi.
       PASSAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.passage || '' }}
       ENVOYER: ${{ github.event_name == 'schedule' || inputs.envoyer }}
+      # Test (lancement à la main seulement) : mémoire vide, notification envoyée, vraie mémoire ni lue ni écrite.
+      TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test }}
     steps:
       - name: Récupérer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +77,11 @@ jobs:
 
       - name: Récupérer la mémoire des alertes (branche donnees)
         run: |
+          if [ "$TEST" = "true" ]; then
+            echo "Test : mémoire vide, la vraie mémoire n'est pas lue."
+            mkdir donnees
+            exit 0
+          fi
           depot="https://github.com/${GITHUB_REPOSITORY}.git"
           # ls-remote --exit-code : 0 = branche présente, 2 = absente ; tout autre code (panne réseau…) arrête le job,
           # pour ne jamais prendre une panne pour un premier passage (mémoire vide = notification de rattrapage).
@@ -92,11 +104,11 @@ jobs:
         run: |
           set -- --etat=donnees/state.json
           if [ -n "$PASSAGE" ]; then set -- "$@" --passage="$PASSAGE"; fi
-          if [ "$ENVOYER" = "true" ]; then set -- "$@" --envoyer; fi
+          if [ "$ENVOYER" = "true" ] || [ "$TEST" = "true" ]; then set -- "$@" --envoyer; fi
           node scripts/alerts.mjs "$@"
 
       - name: Enregistrer la mémoire des alertes
-        if: env.ENVOYER == 'true'
+        if: env.ENVOYER == 'true' && env.TEST != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
