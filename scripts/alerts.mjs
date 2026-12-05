@@ -187,7 +187,7 @@ export async function executer({
   const leBilan = d.bilan({ lacs, profil, series: charge.series, soleil: charge.soleil, balises: charge.balises, maintenant: t });
   const jours = joursDuPassage(passage, leBilan.jours);
   const { aNotifier, etat } = d.changements(etatPrecedent, leBilan, { jours });
-  const message = d.messageAlerte({ aNotifier, passage, urlPage: URL_PAGE, profil, lacs, maintenant: t, series: charge.series });
+  const message = d.messageAlerte({ aNotifier, passage, urlPage: URL_PAGE, profil, lacs, maintenant: t, series: charge.series, bilan: leBilan });
   dire(`Passage ${passage} : ${jours.length} jour(s) examiné(s), ${aNotifier.length} changement(s) à notifier.`);
 
   let envoye = false;

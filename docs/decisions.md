@@ -68,3 +68,5 @@ Une ligne ou deux par décision : date, décision, raison.
   - données incomplètes ⇒ ni envoi ni écriture de l'état (job en échec, e-mail de GitHub) ;
   - envoi ntfy en POST JSON à la racine, le canal hors de l'URL ;
   - tests lancés avant les alertes.
+
+- **2026-12-05** — Notification ntfy raccourcie à la demande de Mathieu (« beaucoup trop long ») : seulement les jours, un statut par jour (le meilleur de tous les lacs, bilan complet compris, pour ne pas annoncer « Annulé » quand un autre lac reste en Go), une ligne par statut ; le détail est sur la page. Le pied (balise, règles du plan d'eau, modèle) reste.

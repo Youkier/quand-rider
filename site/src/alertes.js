@@ -1,23 +1,20 @@
 // alertes.js : texte d'une notification ntfy (une par passage) à partir des changements de core.changements.
 // Module pur : aucun DOM, aucun fetch, jamais Date.now() (`maintenant` en paramètre), aucune règle de calcul :
-// tout vient du bilan de core.js (dont meteoCreneau pour le ressenti) et des formats de texte.js.
-// Utilisé par scripts/alerts.mjs.
+// tout vient du bilan de core.js et des formats de texte.js. Utilisé par scripts/alerts.mjs.
+//
+// Format court (choix de Mathieu, 2026-12-05) : seulement les jours, un statut par jour, une ligne par statut.
+//   Titre   : « Possible : jeu. 10, ven. 11, sam. 12 »   (le meilleur statut annoncé)
+//   Message : « Annulé : dim. 13 »                         (les autres statuts, s'il y en a)
+//             « Aide à la décision : … Prévision : ECMWF »
+// Le détail (lac, heures, vent, aile, ressenti) est sur la page, ouverte d'un toucher.
 
-import { jourLocal, ecartJours, meteoCreneau } from './core.js';
-import {
-  libelleStatut, lienProfond, jourCourt, formatPlage, formatIntervalle, formatNombre, formatDirection,
-  formatModele, formatTemp, libellePalier, precisionStatut,
-} from './texte.js';
-import { resumeCreneau, nomAile } from './resume.js';
+import { jourLocal, ecartJours } from './core.js';
+import { libelleStatut, lienProfond, jourCourt, formatModele } from './texte.js';
 
-export const LIGNES_MAX = 6;
-export const OCTETS_MAX = 4096;
 export const PIED = "Aide à la décision : vérifiez une balise et les règles du plan d'eau.";
 
-const POSITIFS = { go: 3, probable: 2, possible: 1 };
-// Ordre des lignes : un créneau retenu qui tombe d'abord, puis du meilleur au moins bon.
-const ORDRE = { annule: 0, doute: 1, go: 2, probable: 3, possible: 4 };
-const octets = (texte) => new TextEncoder().encode(texte).length;
+// Du meilleur au moins bon : un jour prend le meilleur statut annoncé parmi ses lacs, les lignes suivent cet ordre.
+const RANG = { go: 0, probable: 1, possible: 2, doute: 3, annule: 4 };
 const comparerJours = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** « aujourd'hui », « demain sam. », « lun. 14 ». */
@@ -28,106 +25,57 @@ function jourAlerte(jour, aujourdhui) {
   return jourCourt(jour);
 }
 
-/** « Go demain sam. · Aydat 13 h–17 h » (créneau absent : le lac seul). */
-function entete(c, nomLac, profil, aujourdhui) {
-  const plage = c.case && c.case.creneau ? ` ${formatPlage(c.case.creneau.debut, c.case.creneau.fin, profil.fuseau)}` : '';
-  return `${libelleStatut(c.statut)} ${jourAlerte(c.jour, aujourdhui)} · ${nomLac}${plage}`;
-}
-
-/** Raison courte d'un Doute, d'après les données de la case (tendance, modèle qui a perdu le créneau). */
-function raisonDoute(cas) {
-  if (cas.tendance && cas.tendance.sens === 'baisse') return precisionStatut('doute').toLowerCase();
-  if ((cas.parModele || []).some((m) => m.perdu)) return 'un modèle a perdu le créneau';
-  return precisionStatut('doute').toLowerCase();
-}
-
-/** « baissé (rafales fortes) », « baissé (froid) » ou les deux. */
-function motBaisse(baisse) {
-  const types = baisse && Array.isArray(baisse.causes) ? baisse.causes.map((c) => c.type) : [];
-  const mots = [];
-  if (types.includes('rafales')) mots.push('rafales fortes');
-  if (types.includes('froid')) mots.push('froid');
-  return mots.length ? `baissé (${mots.join(', ')})` : null;
-}
-
-/** Partie utile d'un changement : vent, aile, ressenti, baisse (Go, Probable, Possible) ; raison (Doute) ; « plus de créneau » (Annulé). */
-function details(c, profil, seriesLac) {
-  const cas = c.case || {};
-  if (c.statut === 'annule') return 'plus de créneau';
-  if (c.statut === 'doute') return raisonDoute(cas);
-  if (!cas.creneau) return 'créneau indisponible';
-  const r = resumeCreneau(cas.creneau, null, profil);
-  const dir = r.dir === null ? 'direction indisponible' : formatDirection(r.dir);
-  const raf = r.rafalesMax === null ? 'raf. indisponibles' : `raf. ${formatNombre(r.rafalesMax)}`;
-  const parties = [
-    `${formatIntervalle(r.ventMin, r.ventMax, 'nd')} ${dir}, ${raf}`,
-    r.ailes.length
-      ? `${r.ailes.length > 1 ? 'ailes' : 'aile'} ${r.ailes.map((id) => nomAile(profil, id)).join(' puis ')}`
-      : 'aile indisponible',
-  ];
-  if (seriesLac && cas.modele) {
-    const m = meteoCreneau(seriesLac, cas.modele, cas.creneau.debut, cas.creneau.fin, { profil, emprunterCiel: false });
-    if (m.ressentiMin !== null) parties.push(`ressenti ${formatTemp(m.ressentiMin)}${m.palier ? ` (${libellePalier(m.palier)})` : ''}`);
-  }
-  const baisse = motBaisse(cas.baisse);
-  if (baisse) parties.push(baisse);
-  return parties.join(' · ');
-}
-
-const pluriel = (n, un, plusieurs) => `${n} ${n === 1 ? un : plusieurs}`;
-
 /**
  * Notification d'un passage. aNotifier = résultat de core.changements ; passage = « 7h30 » ou « 18h » (sans effet sur le
- * texte) ; urlPage = adresse de la page (le lien profond s'y ajoute) ; profil et lacs = configuration effective ;
- * maintenant = ms ; series (facultatif) = séries de prévision du passage, pour le ressenti (sans elles, il n'est pas écrit).
+ * texte) ; urlPage = adresse de la page ; profil et lacs = configuration effective (lacs inutilisés : le texte ne nomme
+ * plus les lacs) ; maintenant = ms ; series ignoré (gardé pour la compatibilité de l'appel) ; bilan = bilan complet du
+ * passage (core.bilan), pour donner à chaque jour le meilleur statut de tous les lacs (sans lui : les seuls changements).
  * Liste vide (ou sans statut annonçable) : null. Résultat : { titre, message, priorite (4 s'il y a un Go, sinon 3), clic }.
  */
-export function messageAlerte({ aNotifier, passage, urlPage, profil, lacs, maintenant, series }) {
-  void passage;
-  const annonces = (aNotifier || []).filter((c) => c.statut in ORDRE);
+export function messageAlerte({ aNotifier, passage, urlPage, profil, lacs, maintenant, series, bilan }) {
+  void passage; void lacs; void series;
+  const annonces = (aNotifier || []).filter((c) => c.statut in RANG);
   if (!annonces.length) return null;
   const aujourdhui = jourLocal(maintenant, profil.fuseau);
-  const nom = (id) => ((lacs || []).find((l) => l.id === id) || {}).nom || id;
 
-  const tries = [...annonces].sort((a, b) => ORDRE[a.statut] - ORDRE[b.statut] || comparerJours(a.jour, b.jour));
-  // Titre : le meilleur créneau positif (puis le plus proche) ; sinon l'Annulé ou le Doute le plus proche.
-  const positifs = annonces.filter((c) => POSITIFS[c.statut])
-    .sort((a, b) => POSITIFS[b.statut] - POSITIFS[a.statut] || comparerJours(a.jour, b.jour));
-  const premier = positifs[0] || [...annonces].sort((a, b) => comparerJours(a.jour, b.jour) || ORDRE[a.statut] - ORDRE[b.statut])[0];
+  // Un statut par jour qui a changé : le meilleur de ce jour-là, tous lacs confondus, y compris les lacs qui n'ont pas
+  // changé (bilan complet) ; sinon « Annulé : jeu. » pourrait s'afficher alors qu'un autre lac reste en Go ce jour-là.
+  const toutes = [
+    ...annonces.map((c) => c.case || { jour: c.jour, statut: c.statut }),
+    ...(bilan && Array.isArray(bilan.lacs) ? bilan.lacs.flatMap((l) => l.cases || []) : []),
+  ].filter((c) => c && c.statut in RANG);
+  const parJour = new Map();
+  for (const jour of new Set(annonces.map((c) => c.jour))) {
+    const duJour = toutes.filter((c) => c.jour === jour);
+    const meilleur = Math.min(...duJour.map((c) => RANG[c.statut]));
+    parJour.set(jour, { statut: Object.keys(RANG)[meilleur], cases: duJour.filter((c) => RANG[c.statut] === meilleur) });
+  }
+  const lignes = Object.keys(RANG)
+    .map((statut) => {
+      const jours = [...parJour].filter(([, v]) => v.statut === statut).map(([j]) => j).sort(comparerJours);
+      return jours.length ? `${libelleStatut(statut)} : ${jours.map((j) => jourAlerte(j, aujourdhui)).join(', ')}` : null;
+    })
+    .filter(Boolean);
 
-  const autres = annonces.filter((c) => c !== premier);
-  const annules = autres.filter((c) => c.statut === 'annule').length;
-  const doutes = autres.filter((c) => c.statut === 'doute').length;
-  const dont = [annules ? pluriel(annules, 'annulé', 'annulés') : null, doutes ? `${doutes} en doute` : null].filter(Boolean);
-  const suite = autres.length ? ` (+${autres.length}${dont.length ? `, dont ${dont.join(', ')}` : ''})` : '';
-  const titre = `${entete(premier, nom(premier.lac), profil, aujourdhui)}${suite}`;
-
-  const seriesDe = (c) => (series ? series.filter((s) => s.lac === c.lac) : null);
-  const ligne = (c) => (annonces.length === 1
-    ? details(c, profil, seriesDe(c))
-    : `${entete(c, nom(c.lac), profil, aujourdhui)} · ${details(c, profil, seriesDe(c))}`);
-  const lignes = tries.map(ligne);
-
-  const corps = (n) => {
-    const l = lignes.slice(0, n);
-    if (lignes.length > n) l.push(`et ${lignes.length - n} ${lignes.length - n === 1 ? 'autre' : 'autres'}`);
-    const affichees = new Set([...tries.slice(0, n), premier]);
-    const modeles = [];
-    for (const c of affichees) {
-      if (c.statut === 'annule' || c.statut === 'doute' || !(c.case && c.case.creneau)) continue;
-      const m = formatModele(c.case.modele);
+  // Modèles des créneaux positifs affichés (règle 3 : le modèle est toujours affiché).
+  const modeles = [];
+  for (const { statut, cases } of parJour.values()) {
+    if (RANG[statut] > RANG.possible) continue;
+    for (const c of cases) {
+      if (!c.creneau) continue;
+      const m = formatModele(c.modele);
       if (!modeles.includes(m)) modeles.push(m);
     }
-    return `${l.join('\n')}\n\n${PIED}${modeles.length ? ` Prévision : ${modeles.join(', ')}` : ''}`;
-  };
-  let gardees = Math.min(lignes.length, LIGNES_MAX);
-  let message = corps(gardees);
-  while (octets(message) > OCTETS_MAX - 200 && gardees > 1) message = corps(--gardees);
+  }
+  const pied = `${PIED}${modeles.length ? ` Prévision : ${modeles.join(', ')}` : ''}`;
+
+  // Un seul lac et un seul jour : le toucher ouvre son détail ; sinon la page d'accueil (bilan de tous les lacs).
+  const unique = annonces.every((c) => c.lac === annonces[0].lac && c.jour === annonces[0].jour);
 
   return {
-    titre,
-    message,
+    titre: lignes[0],
+    message: [...lignes.slice(1), pied].join('\n'),
     priorite: annonces.some((c) => c.statut === 'go') ? 4 : 3,
-    clic: lienProfond(urlPage, premier.lac, premier.jour),
+    clic: unique ? lienProfond(urlPage, annonces[0].lac, annonces[0].jour) : urlPage,
   };
 }
