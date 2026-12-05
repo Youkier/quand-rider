@@ -57,3 +57,14 @@ Une ligne ou deux par décision : date, décision, raison.
 - **2026-12-04** – Météo visuelle (option A de l'ergonome avec le bonhomme dans le détail, validée par Mathieu ; `docs/meteo-visuelle.md`) : ciel, température, ressenti (refroidissement éolien, vent moyen) et palier de froid. Paliers « plus frileux » : Doux ≥ 17, Frais 11–17, Ça caille 5–11, Gelé < 5 °C. Ciel d'AROME n/d sur l'accueil, emprunté au modèle suivant et nommé dans le détail. Seuils de pluie 0,1 / 0,5 mm/h par défaut, à valider.
 - **2026-12-05** – Conditions extrêmes (décidé par Mathieu) : le statut baisse d'un cran (Go → Probable, Probable → Possible ; Possible et Doute inchangés), une seule fois même si les deux causes se cumulent, et la raison est écrite. Les deux causes : une rafale du créneau dépasse de plus de 5 nd le haut de la plage totale des ailes (25 nd, donc rafale > 30 nd), ou le ressenti le plus bas du créneau est sous 9 °C. Seuils réglables dans profile.json. Pluie : option A confirmée (affichée, sans effet sur le statut). Seuils de pluie 0,1 / 0,5 mm, « hors direction » et élargissement des directions sur la rose validés. Picto des pastilles de froid : soleil (Doux), demi-soleil (Frais), un flocon (Ça caille), deux flocons (Gelé).
 - **2026-12-05** – Statut baissé : la valeur affichée garde une décimale quand l'arrondi tomberait sur le seuil (« rafales jusqu'à 30,4 nd »). Pour l'étape 6, l'alerte d'un statut baissé reprend sa raison. À surveiller au rodage : une valeur qui oscille autour d'un seuil peut renvoyer une alerte (pas de lissage pour l'instant).
+- **2026-12-05** – Étape 6, plan du tech-lead (détail : `docs/etape6.md`) validé par Mathieu :
+  - une notification ntfy par passage, qui regroupe les changements (6 lignes au plus) ;
+  - anti-spam par « plafond annoncé » : pour un même lac et un même jour, une montée n'est notifiée que si elle dépasse le plus haut rang déjà annoncé ; une alerte Doute ou Annulé remet ce plafond à zéro ;
+  - passages : 7 h 30 pour le jour J seulement, 18 h pour J à J+10 ;
+  - historique maison et fichier de prévisions préparé reportés après le rodage.
+  Choix techniques du chef de projet :
+  - `state.json` sur la branche orpheline `donnees` ;
+  - crons à 7 h 30 et 18 h 05 avec `timezone: Europe/Paris` ;
+  - données incomplètes ⇒ ni envoi ni écriture de l'état (job en échec, e-mail de GitHub) ;
+  - envoi ntfy en POST JSON à la racine, le canal hors de l'URL ;
+  - tests lancés avant les alertes.

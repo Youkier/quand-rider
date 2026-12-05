@@ -20,7 +20,7 @@
 // Les seuils de tendance ne sont pas réglables par le visiteur (profile.json seulement).
 
 import {
-  appliquerReglages, lacsEffectifs, validerConfig, indicesSecteurs, erreurIndicesSecteurs, PREFIXE_PERSO,
+  appliquerReglages, lacsEffectifs, validerConfig, indicesSecteurs, erreurIndicesSecteurs, PREFIXE_PERSO, profilAvecRoutes,
 } from './core.js';
 
 export const CLE_REGLAGES = 'quand-rider.reglages';
@@ -251,6 +251,18 @@ export function construireProfil(defauts, lacs, ecarts) {
 /** Liste effective des spots (lacs du dépôt + spots personnels, cochés ou non) : core.lacsEffectifs. */
 export function construireLacs(lacs, ecarts) {
   return lacsEffectifs(lacs, ecarts.spots);
+}
+
+/**
+ * Configuration effective, la même pour la page et pour le script d'alertes : profil (défauts + écarts, avec les temps
+ * de route des spots) et liste des spots (lacs du dépôt + spots personnels, cochés ou non). Écarts vides : le dépôt tel quel.
+ * `erreurs` : problèmes des écarts (le profil par défaut est alors utilisé). Le filtre des spots cochés reste à faire
+ * (lacsVisibles).
+ */
+export function configurationEffective(defauts, lacs, ecarts) {
+  const r = construireProfil(defauts, lacs, ecarts || {});
+  const effectifs = construireLacs(lacs, ecarts || {});
+  return { profil: profilAvecRoutes(r.profil, effectifs), lacs: effectifs, erreurs: r.erreurs };
 }
 
 /** Points de la rose cochés par défaut pour un lac (ceux dont le centre est dans ses secteurs favorables). */

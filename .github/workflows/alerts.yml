@@ -1,0 +1,112 @@
+# Alertes ntfy de Quand Rider (étape 6, plan : docs/etape6.md).
+#
+# Ce que fait ce workflow :
+#   1. à 7 h 30 et 18 h 05, heure de Paris (clé `timezone`, documentation GitHub « Workflow syntax »,
+#      vérifiée le 2026-12-05), ou lancé à la main depuis l'onglet Actions ;
+#   2. lance les tests de référence ; si un test échoue, rien n'est envoyé ;
+#   3. récupère la mémoire des alertes (state.json) sur la branche `donnees` (créée au premier passage) ;
+#   4. lance scripts/alerts.mjs : calcul, puis notification ntfy seulement si un statut change ;
+#   5. enregistre state.json sur la branche `donnees` (jamais sur main).
+#
+# Secret : NTFY_TOPIC (nom du canal ntfy), saisi par Mathieu dans Settings → Secrets and variables → Actions.
+# Il n'est donné qu'à l'étape d'envoi et n'est jamais affiché (le script le masque, l'envoi le met dans le corps JSON).
+#
+# Lancement à la main : à blanc par défaut (rien n'est envoyé, l'état n'est pas écrit).
+# Actions épinglées par empreinte de commit, mêmes versions que pages.yml (vérifiées le 2026-12-03).
+
+name: Alertes ntfy
+
+on:
+  schedule:
+    - cron: '30 7 * * *'
+      timezone: "Europe/Paris"
+    - cron: '5 18 * * *'
+      timezone: "Europe/Paris"
+  workflow_dispatch:
+    inputs:
+      passage:
+        description: "Passage à simuler"
+        type: choice
+        options: ['18h', '7h30']
+        default: '18h'
+      envoyer:
+        description: "Envoyer réellement la notification et enregistrer l'état"
+        type: boolean
+        default: false
+
+# Permissions minimales par défaut : aucune. Le seul job demande l'écriture du dépôt pour la branche `donnees`.
+permissions: {}
+
+# Un seul passage à la fois ; un passage en cours n'est jamais annulé (sinon une alerte pourrait partir deux fois).
+concurrency:
+  group: alertes
+  cancel-in-progress: false
+
+jobs:
+  alertes:
+    name: Calculer et notifier
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      # Passage planifié : vide, le script le déduit de l'heure réelle de Paris (avant 13 h = 7h30), ce qui ne dépend
+      # ni de la valeur de github.event.schedule ni d'un cron en retard. Lancement à la main : le choix saisi.
+      PASSAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.passage || '' }}
+      ENVOYER: ${{ github.event_name == 'schedule' || inputs.envoyer }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Node (LTS)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Lancer les tests
+        run: node --test "tests/**/*.test.mjs"
+
+      - name: Récupérer la mémoire des alertes (branche donnees)
+        run: |
+          depot="https://github.com/${GITHUB_REPOSITORY}.git"
+          # ls-remote --exit-code : 0 = branche présente, 2 = absente ; tout autre code (panne réseau…) arrête le job,
+          # pour ne jamais prendre une panne pour un premier passage (mémoire vide = notification de rattrapage).
+          code=0
+          git ls-remote --exit-code --heads "$depot" donnees > /dev/null || code=$?
+          if [ "$code" -eq 0 ]; then
+            git clone --quiet --depth 1 --branch donnees "$depot" donnees
+          elif [ "$code" -eq 2 ]; then
+            echo "Branche donnees absente : premier passage, mémoire vide."
+            mkdir donnees
+            git -C donnees init --quiet --initial-branch=donnees
+          else
+            echo "Branche donnees illisible (code $code) : passage annulé, rien n'est envoyé."
+            exit 1
+          fi
+
+      - name: Calculer (et envoyer si demandé)
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          set -- --etat=donnees/state.json
+          if [ -n "$PASSAGE" ]; then set -- "$@" --passage="$PASSAGE"; fi
+          if [ "$ENVOYER" = "true" ]; then set -- "$@" --envoyer; fi
+          node scripts/alerts.mjs "$@"
+
+      - name: Enregistrer la mémoire des alertes
+        if: env.ENVOYER == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd donnees
+          git add state.json
+          if git diff --cached --quiet; then
+            echo "Mémoire inchangée."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Mémoire des alertes ($PASSAGE)"
+          git push --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:donnees

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CLE_REGLAGES, VERSION_REGLAGES, ecartsVides, sansEcart, validerEcarts, construireProfil, lacsVisibles,
+  CLE_REGLAGES, VERSION_REGLAGES, ecartsVides, sansEcart, validerEcarts, construireProfil, configurationEffective, lacsVisibles,
   ecartsDepuisSaisie, lireReglages, ecrireReglages, exporterReglages, importerReglages,
   validerSpotPerso, validerSpots, nouvelIdPerso, definirActif, definirActifTous, enregistrerSpot, supprimerSpot,
   NOM_SPOT_MAX, SPOTS_MAX,
@@ -401,4 +401,13 @@ test('groupes : supprimer un spot perso le retire des groupes ; export et import
   assert.deepEqual(lireReglages(s, profil, lacs), { ecarts: ec, erreurs: [] });
   const tout = ecartsDepuisSaisie({ ailes: {}, tolerance: profil.direction.tolerance_deg, duree: profil.creneau.duree_min_h, spots: ec.spots, groupes: ec.groupes }, profil);
   assert.deepEqual(tout.groupes, ec.groupes);
+});
+
+test('configurationEffective : sans écart, le dépôt tel quel ; avec écart, le profil et les spots effectifs', () => {
+  const r = configurationEffective(profil, lacs, ecartsVides());
+  assert.deepEqual(r.erreurs, []);
+  assert.deepEqual(r.lacs.map((l) => l.id), lacs.map((l) => l.id));
+  assert.equal(r.profil.ailes.length, profil.ailes.length);
+  const e = { ...ecartsVides(), direction: { tolerance_deg: profil.direction.tolerance_deg + 5 } };
+  assert.equal(configurationEffective(profil, lacs, e).profil.direction.tolerance_deg, profil.direction.tolerance_deg + 5);
 });

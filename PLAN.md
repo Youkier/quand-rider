@@ -55,8 +55,9 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 ## Étape 6 – Alertes (`tech-lead` avant, `meteo-integrateur`, `testeur-rider` sur les textes, `testeur-relecteur`)
 
-- [ ] Trancher : Go → Probable → Go renotifie Go (balise hésitante) ; historique maison des marges (J+7 à J+10).
-- [ ] `scripts/alerts.mjs` (à blanc par défaut), `state.json`, `alerts.yml` (crons en UTC, heure de Paris vérifiée dans le script).
+- [x] Tranché (2026-12-05, `docs/etape6.md`) : plafond annoncé par (lac, jour), une notification par passage, historique maison et fichier préparé après le rodage.
+- [x] `scripts/alerts.mjs` (à blanc par défaut), `site/src/alertes.js`, `changements` avec plafond, `alerts.yml` (crons `timezone: Europe/Paris`, passage déduit de l'heure de Paris), `state.json` sur la branche `donnees` (2026-12-05).
+- [ ] Rodage : orage annoncé hors créneau dans l'alerte (donnée à exposer par `core`) ; crons désactivés après 60 jours sans activité ; Doute → Possible renotifié (à confirmer).
 - [ ] Secret `NTFY_TOPIC` saisi par Mathieu ; abonnement sur son téléphone ; une notification de test (accord de Mathieu).
 
 ## Étape 7 – Rodage (une semaine)

@@ -2,10 +2,10 @@
 // puis affiche le bilan, le détail d'un lac et d'un jour, ou les réglages. Aucune règle de calcul ici :
 // tout vient de core.js ; aucun innerHTML (textContent et createElement uniquement).
 
-import { bilan, recommander, validerConfig, jourLocal, profilAvecRoutes } from './core.js';
+import { bilan, recommander, validerConfig, jourLocal } from './core.js';
 import * as openmeteo from './openmeteo.js';
 import { lienProfond, lireLienProfond, formatDateHeure, formatModeleResolution, formatModele } from './texte.js';
-import { lireReglages, ecrireReglages, construireProfil, construireLacs, lacsVisibles, ecartsVides } from './reglages.js';
+import { lireReglages, ecrireReglages, configurationEffective, lacsVisibles, ecartsVides } from './reglages.js';
 import { h, remplacer } from './dom.js';
 import { vueBilan } from './vue-bilan.js';
 import { vueDetail } from './vue-detail.js';
@@ -71,12 +71,12 @@ e.rendreVue = () => rendreVue(false);
 // ---------------------------------------------------------------- calcul
 
 function recalculer() {
-  const r = construireProfil(e.defauts.profil, e.lacsBase, e.ecarts);
+  const r = configurationEffective(e.defauts.profil, e.lacsBase, e.ecarts);
   if (r.erreurs.length) e.erreursConfig = r.erreurs;
   // Spots effectifs : lacs du dépôt + spots personnels du visiteur, cochés ou non (les alertes gardent le dépôt).
-  e.lacs = construireLacs(e.lacsBase, e.ecarts);
+  e.lacs = r.lacs;
   e.lacsAffiches = lacsVisibles(e.lacs);
-  e.profil = profilAvecRoutes(r.profil, e.lacs);
+  e.profil = r.profil;
   e.aujourdhui = jourLocal(e.maintenant, e.profil.fuseau);
   const { series, soleil, balises } = e.donnees;
   e.bilan = bilan({ lacs: e.lacsAffiches, profil: e.profil, series, soleil, balises, maintenant: e.maintenant });

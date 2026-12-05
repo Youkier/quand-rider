@@ -366,3 +366,14 @@ Source : https://doc-v1.openwindmap.org/api/live/ (lue le 2026-12-04, via WebFet
 - Seule règle trouvée : « Updates for all stations or a single station should not be requested more often than every 60 seconds. » La doc **ne dit pas** si la limite est par balise, par endpoint ou par client (IP) ; aucune limite chiffrée de quota, aucun code d'erreur décrit. Pour le trafic important, elle conseille son propre serveur de cache.
 - `live-with-meta/all` renvoie, pour chaque station, les mêmes `location`, `measurements` (dernière mesure, avec `date`, `wind_speed_avg`, `wind_heading`) et `status` que `live/all`, plus `meta`. Il contient donc bien la dernière mesure, mais pèse ~650 Ko.
 - Décision (prudente, sans rien supposer) : `charger` dédoublonne les identifiants de balise, les demande à la suite (jamais en parallèle), cache 10 min par balise ; on ne bascule pas sur `live-with-meta/all` puisque la doc ne prouve pas que la limite soit par client.
+
+## 2026-12-05 – ntfy : publication en JSON (étape 6)
+
+Sources : https://docs.ntfy.sh/publish/ (section « Publish as JSON » et section « Attach local file », lues le 2026-12-05 via WebFetch, page de 206 698 caractères lue par tranches) et https://docs.ntfy.sh/subscribe/api/ (« JSON message format »).
+- **Envoi** : « To publish as JSON, you must PUT/POST to the ntfy root URL, not to the topic URL. » Le canal va donc dans le corps (`topic`), jamais dans l'URL : `POST https://ntfy.sh/`.
+- **Champs** : seul `topic` est obligatoire. Optionnels : `message`, `title`, `tags` (tableau de chaînes), `priority` (entier), `actions` (tableau), `click` (URL), `attach`, `markdown`, `icon`, `filename`, `delay`, `timezone`, `email`, `call`, `sequence_id`. Le script utilise `topic`, `title`, `message`, `priority`, `click`.
+- **Priorité** : « Message priority with 1=min, 3=default and 5=max » (entier de 1 à 5 ; 4 = high).
+- **Taille** : « If a message is greater than the maximum message size (4,096 bytes) », le serveur le transforme en pièce jointe (section « Attach local file »). La page ne dit rien de plus pour le JSON : le script refuse d'envoyer un `message` de 4 096 octets ou plus.
+- **Réponse** : la section « Publish as JSON » ne décrit pas le corps de la réponse (non vérifié). Le format JSON d'un message (page subscribe/api) contient `topic` (« Comma-separated list of topics the message is associated with; only one for all `message` events »). Par prudence, le script suppose que la réponse peut contenir le canal : il n'en lit ni n'en affiche rien, seulement le code HTTP.
+- **Accents** : le JSON est envoyé en UTF-8 dans le corps, ce qui évite le problème des accents dans les en-têtes HTTP (constat du 2026-12-02). **Aucun envoi réel n'a été fait** : le rendu des accents sur le téléphone reste à constater lors du premier envoi autorisé.
+- Limites de débit de ntfy.sh : toujours non lues.

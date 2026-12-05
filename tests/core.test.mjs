@@ -787,7 +787,7 @@ test('conditions extrêmes : recommander et changements utilisent le statut bais
   assert.equal(recommander(rude, profil).principal.statut, 'probable');
   const ch = changements({}, rude);
   assert.equal(ch.aNotifier.find((x) => x.jour === J).statut, 'probable');
-  assert.equal(ch.nouvelEtat[`${L}|${J}`], 'probable');
+  assert.equal(ch.etat.cases[`${L}|${J}`].s, 'probable');
 });
 
 // Deux modèles (AROME, ARPEGE) sur J+1 : créneaux `a` et `b`, vent `v` maintenant, `vh` au run d'hier (décalage 2).
@@ -993,14 +993,16 @@ test('changements : deux passages de suite, rien la seconde fois', () => {
   const b = bilan(monde());
   const un = changements({}, b);
   assert.ok(un.aNotifier.length > 0);
-  const deux = changements(un.nouvelEtat, b);
+  const deux = changements(un.etat, b);
   assert.deepEqual(deux.aNotifier, []);
-  assert.deepEqual(deux.nouvelEtat, un.nouvelEtat);
+  assert.deepEqual(deux.etat, un.etat);
 });
 
 const caseDe = (statut, lacId = 'bort', jour = J1) => ({ lacs: [{ id: lacId, cases: [{ lac: lacId, jour, statut }] }] });
 const cle = `bort|${J1}`;
+// `avant` : statut de l'ancienne forme d'état (migrée : plafond = rang du statut), ou null.
 const notifie = (avant, statut) => changements(avant ? { [cle]: avant } : {}, caseDe(statut)).aNotifier.length === 1;
+const etatDe = (s, plafond) => ({ version: 2, cases: { [cle]: { s, plafond } } });
 
 test('changements : le rang monte -> notifié', () => {
   assert.ok(notifie(null, 'possible'));
@@ -1014,7 +1016,7 @@ test('changements : le rang monte -> notifié', () => {
 test('changements : Possible <-> Doute silencieux, mais l\'état est mis à jour', () => {
   assert.ok(!notifie('possible', 'doute'));
   assert.ok(!notifie('doute', 'possible'));
-  assert.deepEqual(changements({ [cle]: 'possible' }, caseDe('doute')).nouvelEtat, { [cle]: 'doute' });
+  assert.deepEqual(changements({ [cle]: 'possible' }, caseDe('doute')).etat, etatDe('doute', 1));
 });
 
 test('changements : Doute notifié seulement après Probable ou Go', () => {
@@ -1038,14 +1040,86 @@ test('changements : baisse de rang silencieuse', () => {
 test('changements : indisponible ne change rien ; les jours passés quittent l\'état', () => {
   const r = changements({ [cle]: 'probable', 'bort|2020-01-01': 'go' }, caseDe('indisponible'));
   assert.equal(r.aNotifier.length, 0);
-  assert.deepEqual(r.nouvelEtat, { [cle]: 'probable' });
+  assert.deepEqual(r.etat, etatDe('probable', 2));
 });
 
 test('changements : relancé avec le nouvel état, rien ne revient', () => {
   for (const s of ['go', 'probable', 'possible', 'doute', 'annule']) {
     const un = changements({ [cle]: 'probable' }, caseDe(s));
-    assert.equal(changements(un.nouvelEtat, caseDe(s)).aNotifier.length, 0, s);
+    assert.equal(changements(un.etat, caseDe(s)).aNotifier.length, 0, s);
   }
+});
+
+// Un passage à la suite : retourne les statuts notifiés et l'état final.
+function passages(suite, depart = { version: 2, cases: {} }) {
+  let etat = depart;
+  return suite.map((statut) => {
+    const r = changements(etat, caseDe(statut));
+    etat = r.etat;
+    return r.aNotifier.map((x) => x.statut);
+  });
+}
+
+test('changements (plafond) : Go -> Probable -> Go, le second Go est silencieux', () => {
+  assert.deepEqual(passages(['go', 'probable', 'go']), [['go'], [], []]);
+});
+
+test('changements (plafond) : Probable -> Doute -> Probable, notifié deux fois', () => {
+  assert.deepEqual(passages(['probable', 'doute', 'probable']), [['probable'], ['doute'], ['probable']]);
+});
+
+test('changements (plafond) : Probable -> Possible -> Probable reste silencieux ; Possible -> Probable monte', () => {
+  assert.deepEqual(passages(['probable', 'possible', 'probable']), [['probable'], [], []]);
+  assert.deepEqual(passages(['possible', 'probable', 'go']), [['possible'], ['probable'], ['go']]);
+});
+
+test('changements (plafond) : Annulé remet le plafond à 0, Possible suivant est notifié', () => {
+  assert.deepEqual(passages(['go', 'annule', 'possible']), [['go'], ['annule'], ['possible']]);
+  assert.deepEqual(changements(etatDe('go', 3), caseDe('annule')).etat, etatDe('annule', 0));
+});
+
+test('changements (plafond) : Possible <-> Doute garde le plafond ; Doute après Possible est silencieux', () => {
+  assert.deepEqual(changements(etatDe('possible', 1), caseDe('doute')).etat, etatDe('doute', 1));
+  assert.deepEqual(passages(['possible', 'doute', 'possible']), [['possible'], [], []]);
+});
+
+test('changements : deux passages identiques : rien la seconde fois', () => {
+  const un = changements(etatDe('possible', 1), caseDe('go'));
+  assert.equal(un.aNotifier.length, 1);
+  assert.equal(un.aNotifier[0].avant, 'possible');
+  assert.equal(un.aNotifier[0].case.statut, 'go');
+  assert.deepEqual(changements(un.etat, caseDe('go')).aNotifier, []);
+});
+
+test('changements : les clés hors du passage restent inchangées, celles du passage sont traitées', () => {
+  const J2 = '2099-01-03';
+  const b = { jours: [J1, J2], lacs: [{ id: 'bort', cases: [
+    { lac: 'bort', jour: J1, statut: 'go' }, { lac: 'bort', jour: J2, statut: 'go' }] }] };
+  const avant = { version: 2, cases: { [`bort|${J1}`]: { s: 'possible', plafond: 1 }, [`bort|${J2}`]: { s: 'possible', plafond: 1 } } };
+  const r = changements(avant, b, { jours: [J1] });
+  assert.deepEqual(r.aNotifier.map((x) => x.jour), [J1]);
+  assert.deepEqual(r.etat.cases[`bort|${J2}`], { s: 'possible', plafond: 1 });
+  assert.deepEqual(r.etat.cases[`bort|${J1}`], { s: 'go', plafond: 3 });
+});
+
+test('changements : indisponible ne change rien (ni statut, ni plafond)', () => {
+  const r = changements(etatDe('go', 3), caseDe('indisponible'));
+  assert.deepEqual(r.aNotifier, []);
+  assert.deepEqual(r.etat, etatDe('go', 3));
+  assert.deepEqual(changements({}, caseDe('indisponible')).etat, { version: 2, cases: {} });
+});
+
+test('changements : Annulé seulement après un rang >= 1 (plafond 0 : rien)', () => {
+  assert.deepEqual(changements(etatDe('aucun', 0), caseDe('annule')).aNotifier, []);
+  assert.equal(changements(etatDe('probable', 2), caseDe('annule')).aNotifier.length, 1);
+});
+
+test('changements : les jours passés sont purgés, un état illisible repart de zéro', () => {
+  const b = { jours: [J1], lacs: [{ id: 'bort', cases: [{ lac: 'bort', jour: J1, statut: 'aucun' }] }] };
+  const avant = { version: 2, cases: { 'bort|2020-01-01': { s: 'go', plafond: 3 }, 'x|2020-01-02': { s: 'go', plafond: 3 } } };
+  assert.deepEqual(changements(avant, b, { jours: [J1] }).etat, { version: 2, cases: {} });
+  assert.deepEqual(changements('rien de valide', b).etat, { version: 2, cases: {} });
+  assert.deepEqual(changements(null, caseDe('go')).aNotifier.length, 1);
 });
 
 // ------------------------------------------------------------ réglages

@@ -971,34 +971,75 @@ export function recommander(leBilan, profil) {
 
 // Rang d'annonce : ce que Mathieu a déjà lu. Possible et Doute sont au même rang (échange silencieux).
 const RANG_ANNONCE = { aucun: 0, annule: 0, possible: 1, doute: 1, probable: 2, go: 3 };
+export const VERSION_ETAT = 2;
+
+/** État vide de l'anti-spam. */
+export const etatVide = () => ({ version: VERSION_ETAT, cases: {} });
 
 /**
- * Compare le bilan à l'état précédent ({ "lac|jour": statut }, un statut absent vaut « aucun »).
- * Notifie quand le rang monte (vers possible, probable, go) ; « doute » seulement après go ou probable ;
- * « annule » seulement après un rang >= 1 ; Possible <-> Doute silencieux. « indisponible » ne change
- * rien (une panne n'efface pas l'état). Relancé avec le nouvel état, il ne renvoie plus rien. Les jours
- * passés disparaissent de l'état.
+ * Lit un état enregistré. Forme 2 : { version: 2, cases: { "lac|jour": { s, plafond } } }. Ancienne forme
+ * { "lac|jour": statut } : migrée, le plafond valant le rang du dernier statut. Tout le reste : état vide.
  */
-export function changements(etatPrecedent, leBilan) {
-  const avant = etatPrecedent || {};
-  const nouvelEtat = {};
-  const aNotifier = [];
-  const rang = (s) => RANG_ANNONCE[s] ?? 0;
-  for (const l of leBilan.lacs) {
-    for (const c of l.cases) {
-      const cle = `${c.lac}|${c.jour}`;
-      const prec = avant[cle] || 'aucun';
-      const statut = c.statut === 'indisponible' ? prec : c.statut;
-      if (statut !== 'aucun') nouvelEtat[cle] = statut;
-      if (statut === prec) continue;
-      let notifier;
-      if (statut === 'doute') notifier = prec === 'go' || prec === 'probable';
-      else if (statut === 'annule') notifier = rang(prec) >= 1;
-      else notifier = rang(statut) > rang(prec);
-      if (notifier) aNotifier.push({ cle, lac: c.lac, jour: c.jour, avant: prec, statut, case: c });
+function lireEtat(brut) {
+  const sortie = {};
+  const sain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  if (!sain(brut)) return sortie;
+  const source = brut.version === VERSION_ETAT && sain(brut.cases) ? brut.cases : brut;
+  const ancien = source === brut;
+  for (const [cle, v] of Object.entries(source)) {
+    if (!/^[^|]+\|\d{4}-\d{2}-\d{2}$/.test(cle)) continue;
+    if (ancien) {
+      if (typeof v === 'string' && v in RANG_ANNONCE) sortie[cle] = { s: v, plafond: RANG_ANNONCE[v] };
+    } else if (sain(v) && v.s in RANG_ANNONCE) {
+      sortie[cle] = { s: v.s, plafond: Number.isInteger(v.plafond) && v.plafond >= 0 && v.plafond <= 3 ? v.plafond : RANG_ANNONCE[v.s] };
     }
   }
-  return { aNotifier, nouvelEtat };
+  return sortie;
+}
+
+/**
+ * Compare le bilan à l'état précédent et dit quoi notifier (docs/etape6.md). Par (lac, jour), l'état garde le dernier
+ * statut vu `s` et un `plafond` : le plus haut rang déjà annoncé (possible 1, probable 2, go 3).
+ * - Une montée vers possible, probable ou go n'est notifiée que si son rang dépasse le plafond (Go -> Probable -> Go : rien).
+ * - Doute (seulement après probable ou go) et Annulé (seulement après un rang >= 1) sont notifiés et remettent le plafond à 0.
+ * - Possible <-> Doute : silencieux. « indisponible » ne change rien. Une baisse (y compris par rafales ou froid) n'est jamais notifiée.
+ * `jours` : jours couverts par ce passage ; les autres clés restent inchangées. Les clés de jours passés sont purgées.
+ * Relancé avec le nouvel état et le même bilan, il ne renvoie rien.
+ * Résultat : { aNotifier: [{ lac, jour, statut, avant, case }], etat }.
+ */
+export function changements(etatPrecedent, leBilan, { jours } = {}) {
+  const cases = lireEtat(etatPrecedent);
+  const rang = (s) => RANG_ANNONCE[s] ?? 0;
+  const touches = jours ? new Set(jours) : null;
+  const aNotifier = [];
+  const debut = (leBilan.jours && leBilan.jours[0])
+    || leBilan.lacs.flatMap((l) => l.cases.map((c) => c.jour)).sort()[0] || null;
+  for (const l of leBilan.lacs) {
+    for (const c of l.cases) {
+      if (touches && !touches.has(c.jour)) continue;
+      if (c.statut === 'indisponible') continue;
+      const cle = `${c.lac}|${c.jour}`;
+      const prec = cases[cle] || { s: 'aucun', plafond: 0 };
+      const statut = c.statut;
+      let plafond = prec.plafond;
+      let notifier = false;
+      if (statut === 'doute') {
+        notifier = prec.s === 'go' || prec.s === 'probable';
+        if (notifier) plafond = 0;
+      } else if (statut === 'annule') {
+        notifier = rang(prec.s) >= 1;
+        if (notifier) plafond = 0;
+      } else if (rang(statut) > plafond) {
+        notifier = true;
+        plafond = rang(statut);
+      }
+      if (notifier) aNotifier.push({ lac: c.lac, jour: c.jour, statut, avant: prec.s, case: c });
+      if (statut === 'aucun' && plafond === 0) delete cases[cle];
+      else cases[cle] = { s: statut, plafond };
+    }
+  }
+  if (debut) for (const cle of Object.keys(cases)) if (cle.slice(cle.indexOf('|') + 1) < debut) delete cases[cle];
+  return { aNotifier, etat: { version: VERSION_ETAT, cases } };
 }
 
 // ---------------------------------------------------------------- commentaire d'analyse (pression, tendance, passage perturbé)
