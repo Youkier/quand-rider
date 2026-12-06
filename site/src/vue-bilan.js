@@ -6,9 +6,9 @@ import {
   definitionStatut, libelleTendance, precisionStatut, formatDateHeure, formatDuree, formatNombre,
   jourLong, jourRelatif, jourCourt, jourMoyen, formatModele,
 } from './texte.js';
-import { donneesPerimees, alerteAile, serieDe, phraseSecurite } from './resume.js';
+import { donneesPerimees, alerteAile, serieDe, phraseSecurite, securiteForte, resumeCreneau, intervalleVent } from './resume.js';
 import {
-  badge, formeStatut, fleche, iconeAile, texteAiles, plageTexte, ligneVent, nomAccessible, sensAffiche, meteoGros, meteoPetit, meteoDeCase,
+  badge, formeStatut, fleche, iconeAile, texteAiles, plageTexte, ligneVent, nomAccessible, sensAffiche, serieDeLaCase, meteoGros, meteoPetit, meteoDeCase, ventGros, heuresEtAile,
 } from './composants.js';
 
 const nomLac = (e, id) => (e.lacs.find((l) => l.id === id) || { nom: id }).nom;
@@ -22,7 +22,6 @@ function aile(e, c) {
 // ---------------------------------------------------------------- carte héros
 
 function carteHeros(e, c) {
-  const l = ligneVent(e, c);
   const sens = sensAffiche(c);
   const alerte = alerteAile(c.creneau, e.profil);
   const m = meteoDeCase(e, c);
@@ -35,10 +34,10 @@ function carteHeros(e, c) {
       e.tendancesEnAttente ? h('span', { class: 'heros-provisoire' }, 'provisoire') : null,
       h('span', { class: 'heros-quand' }, majuscule(jourRelatif(c.jour, e.aujourdhui)))),
     h('span', { class: 'heros-lac' }, nomLac(e, c.lac)),
-    securite ? h('span', { class: `securite${m && m.ciel === 'orage' ? ' securite--orage' : ''}` },
+    securite ? h('span', { class: `securite${m && m.ciel === 'orage' ? ' securite--orage' : ''}${securiteForte({ baisse: c.baisse, alerte, orage: !!m && m.ciel === 'orage' }) ? '' : ' securite--douce'}` },
       h('span', { 'aria-hidden': 'true' }, '⚠ '), securite) : null,
-    h('span', { class: 'heros-heures' }, plageTexte(c.creneau, e.profil.fuseau), aile(e, c)),
-    h('span', { class: 'heros-vent' }, l.texte),
+    ventGros(e, c),
+    heuresEtAile(e, c),
     m ? meteoGros(m, e.profil.fuseau, { masquerCiel: true }) : null,
     h('span', { class: 'petit' }, petit1.join(' · ')),
     h('span', { class: 'petit' }, precisionStatut(c.baisse ? c.baisse.de : c.statut),
@@ -86,7 +85,7 @@ function sansHeros(e) {
   const portee = lacsSansDonnee.length ? 'pour les autres spots' : 'pour les spots affichés';
   return h('div', { class: 'vide' },
     h('p', {}, h('strong', {}, `Aucun créneau annoncé sur les ${joursCouverts(e)} prochains jours ${portee}.`)),
-    h('p', {}, "Le vent est hors de la plage de tes ailes, ou il vient d'une direction défavorable."),
+    h('p', {}, "Le vent est hors de la plage de vos ailes, ou il vient d'une direction défavorable."),
     liste,
     proche ? e.a(e.hrefDetail(proche.c.lac, proche.c.jour), { class: 'lien-proche' },
       `Le plus proche : ${jourMoyen(proche.c.jour)} à ${nomLac(e, proche.c.lac)}, ${formatNombre(proche.vent)} nd de vent moyen, `
@@ -152,7 +151,16 @@ function caseTableau(e, c) {
   return h('td', {}, e.a(e.hrefDetail(c.lac, c.jour), { class: `case case--${c.statut}`, 'aria-label': nomAccessible(e, c) },
     h('span', { class: 'case-ligne' }, formeStatut(c.statut), fleche(sens, { decorative: true })),
     h('span', { class: 'case-mot' }, MOT_CASE[c.statut] || MOT_CASE.indisponible),
-    h('span', { class: 'case-aile' }, texteAiles(e, c) || '\u00a0')));
+    h('span', { class: 'case-aile' }, texteAiles(e, c) || ' '),
+    ventCase(e, c)));
+}
+
+/** Vent moyen du créneau, en petit sous l'aile (« 13–14 nd ») ; donnée absente : rien. */
+function ventCase(e, c) {
+  if (!c.creneau) return null;
+  const r = resumeCreneau(c.creneau, serieDeLaCase(e, c), e.profil);
+  if (r.ventMin === null || r.ventMax === null) return null;
+  return h('span', { class: 'case-vent-texte' }, intervalleVent(r.ventMin, r.ventMax, e.profil));
 }
 
 function tableau(e) {
@@ -163,7 +171,11 @@ function tableau(e) {
         h('span', { class: 'sr' }, jourLong(j)),
         h('span', { 'aria-hidden': 'true' }, sem), h('span', { class: 'jour-num', 'aria-hidden': 'true' }, num));
     }));
-  const lignes = e.bilan.lacs.map((l) => {
+  const vide = (l) => l.cases.every((c) => c.statut === 'aucun');
+  // Un spot sans aucun créneau sur toute la période ne prend pas une ligne de tirets : il est listé sous le tableau.
+  const tous = e.bilan.lacs.every(vide);
+  const affiches = tous ? e.bilan.lacs : e.bilan.lacs.filter((l) => !vide(l));
+  const lignes = affiches.map((l) => {
     const route = e.profil.temps_route_min[l.id];
     return h('tr', {},
       h('th', { scope: 'row', class: 'nom-lac' }, l.nom,
@@ -173,26 +185,35 @@ function tableau(e) {
   const defilement = h('div', { class: 'tableau', role: 'region', 'aria-label': 'Statut de chaque spot pour chaque jour, à faire défiler', tabindex: '0' },
     h('table', { class: 'bilan' }, h('caption', { class: 'sr' }, `Statut de chaque spot pour chaque jour, d'aujourd'hui à J+${e.bilan.jours.length - 1}`),
       h('thead', {}, entete), h('tbody', {}, lignes)));
+  const sans = tous ? [] : e.bilan.lacs.filter(vide);
   const cadre = h('div', { class: 'tableau-cadre' }, defilement);
   const maj = () => cadre.classList.toggle('fin', defilement.scrollLeft + defilement.clientWidth >= defilement.scrollWidth - 2);
   defilement.addEventListener('scroll', maj, { passive: true });
   requestAnimationFrame(maj);
-  return cadre;
+  if (!sans.length) return cadre;
+  const jour0 = e.bilan.jours[0];
+  const liste = [];
+  sans.forEach((l, i) => {
+    if (i) liste.push(', ');
+    liste.push(e.a(e.hrefDetail(l.id, jour0), { class: 'lien-sans' }, l.nom));
+  });
+  return h('div', {}, cadre, h('p', { class: 'sans-creneau' }, `Sans créneau sur ${e.bilan.jours.length} jours : `, liste));
 }
 
 /** La légende (une seule) : les formes et mots des cases et les flèches ; les définitions dans un repli juste dessous. */
 function legende(e) {
-  const ligne = h('p', { class: 'legende-ligne' },
-    ['go', 'probable', 'possible', 'doute', 'annule', 'aucun', 'indisponible'].map((st) => h('span', { class: 'legende-item' }, formeStatut(st, 14), ` ${MOT_CASE[st]}`)),
-    h('span', { class: 'legende-sep', 'aria-hidden': 'true' }, '·'),
+  const statuts = h('p', { class: 'legende-ligne' },
+    ['go', 'probable', 'possible', 'doute', 'annule', 'aucun', 'indisponible'].map((st) => h('span', { class: 'legende-item' }, formeStatut(st, 14), ` ${MOT_CASE[st]}`)));
+  const tendances = h('p', { class: 'legende-ligne' }, 'Flèche :',
     ['hausse', 'stable', 'baisse'].map((sens) => h('span', { class: 'legende-item' }, fleche(sens, { decorative: true }), ` ${libelleTendance(sens)}`)));
   const definitions = h('ul', { class: 'legende' },
     ['go', 'probable', 'possible', 'doute', 'annule', 'aucun', 'indisponible'].map((s) => h('li', {},
       badge(s, { mot: s === 'indisponible' ? 'Indisponible' : s === 'aucun' ? 'Pas de créneau' : null }), ` ${definitionStatut(s)}`)),
     h('li', {}, 'Flèches : ', fleche('hausse', { decorative: true }), ` ${libelleTendance('hausse')}, `,
       fleche('stable', { decorative: true }), ` ${libelleTendance('stable')}, `,
-      fleche('baisse', { decorative: true }), ` ${libelleTendance('baisse')}. Pas de flèche : tendance inconnue à cette échéance.`));
-  return h('div', { class: 'legende-bloc' }, ligne,
+      fleche('baisse', { decorative: true }), ` ${libelleTendance('baisse')}. Pas de flèche : tendance inconnue à cette échéance.`),
+    h('li', {}, "Sous l'aile : vent moyen du créneau, en nœuds (nd)."));
+  return h('div', { class: 'legende-bloc' }, statuts, tendances,
     h('details', { class: 'repli repli--legende' }, h('summary', {}, 'Que veulent dire les statuts ?'), h('div', { class: 'repli-corps' }, definitions)));
 }
 

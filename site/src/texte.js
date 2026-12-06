@@ -330,7 +330,7 @@ function textePluie(a) {
     let t = `pluie annoncée par ${ph.avec} modèle${ph.avec > 1 ? 's' : ''} sur ${ph.nb}, ${deA(ph.debut, ph.fin, a.fuseau)}`;
     if (ph.creneau) {
       const cr = formatPlage(ph.creneau.debut, ph.creneau.fin, a.fuseau);
-      t += ph.pendantCreneau ? `, pendant ton créneau (${cr})` : `, en dehors de ton créneau (${cr})`;
+      t += ph.pendantCreneau ? `, pendant votre créneau (${cr})` : `, en dehors de votre créneau (${cr})`;
     }
     return t;
   }

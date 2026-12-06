@@ -16,12 +16,12 @@ import {
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
-  resumeCreneau, dirMoyenne, alerteAile, phraseSecurite, ailesCouvrantRafales,
+  resumeCreneau, dirMoyenne, alerteAile, phraseSecurite, securiteForte, ailesCouvrantRafales,
 } from './resume.js';
 import { MODELES_HISTORIQUE } from './openmeteo.js';
 import {
   badge, fleche, iconeAile, texteAiles, plageTexte, ligneVent, sensAffiche, verdict, phraseEvolution, roseDesVents,
-  meteoGros, meteoPetit, groupeMeteo, blocPalier, meteoDeCase, pictoCiel,
+  meteoGros, meteoPetit, groupeMeteo, blocPalier, meteoDeCase, pictoCiel, ventGros, heuresEtAile,
 } from './composants.js';
 
 // ---------------------------------------------------------------- grille des modèles
@@ -91,7 +91,7 @@ function grille(e, c, lac, ctx) {
   const perdus = lignes.filter((m) => m.perdu).map((m) => formatModele(m.modele));
   const absents = c.parModele.filter((m) => !m.couvert).map((m) => formatModele(m.modele));
   return h('div', { class: 'grille-bloc' },
-    h('p', { class: 'aide' }, 'Écart à ta plage de vent. +4 : 4 nd au-dessus de ton minimum ou sous ton maximum (+4 est le plus élevé affiché) ; 0 : pile au bord ; négatif : hors de ta plage.'),
+    h('p', { class: 'aide' }, 'Écart à votre plage de vent. +4 : 4 nd au-dessus de votre minimum ou sous votre maximum (+4 est le plus élevé affiché) ; 0 : pile au bord ; négatif : hors de votre plage.'),
     h('div', { class: 'grille-entete', 'aria-hidden': 'true' },
       h('span', {}, 'Modèle'), COLONNES.map((col) => h('span', {}, col.titre)), h('span', {}, '')),
     liste,
@@ -234,10 +234,9 @@ function resume(e, c, evs, evolution, pluie, rose) {
   return h('div', { class: `detail-tete detail-tete--${c.statut}` },
     rose,
     h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true, mot })),
-    securite ? h('p', { class: `securite${orage ? ' securite--orage' : ''}` }, h('span', { 'aria-hidden': 'true' }, '⚠ '), securite) : null,
-    c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),
-      ailes ? h('span', { class: 'aile' }, iconeAile(), h('span', {}, ailes)) : null) : null,
-    infos ? h('p', { class: 'detail-vent' }, `${infos.vent} · ${infos.dir}`) : null,
+    securite ? h('p', { class: `securite${orage ? ' securite--orage' : ''}${securiteForte({ baisse: c.baisse, alerte, orage }) ? '' : ' securite--douce'}` }, h('span', { 'aria-hidden': 'true' }, '⚠ '), securite) : null,
+    c.creneau ? ventGros(e, c, { manche: false }) : null,
+    c.creneau ? heuresEtAile(e, c) : null,
     m ? h('p', { class: 'detail-meteo' }, meteoGros(m, e.profil.fuseau)) : null,
     evol ? h('p', { class: 'detail-evol' }, sens && !vent ? [fleche(sens, { decorative: true }), ' '] : null, evol) : null,
     h('p', { class: c.creneau ? 'verdict verdict--petit' : 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c, { enAttente: e.tendancesEnAttente })),
@@ -690,7 +689,7 @@ export function vueDetail(e, lien) {
     resume(e, c, evs, evolution, pluie, blocRose(e, lac, directionPrevue(e, c, ctx, serie))),
     blocPalier(meteoDeCase(e, c, { emprunt: true })),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
-    lac.balise ? null : h('p', { class: 'aide note-balise' }, "Pas de balise choisie : vérifiez le vent sur place avant d'aller à l'eau."),
+    lac.balise ? null : h('p', { class: 'note-balise' }, h('span', { 'aria-hidden': 'true' }, '⚠ '), "Pas de balise choisie : vérifiez le vent sur place avant d'aller à l'eau."),
     heures ? heures.section : null,
     pourquoiBloc || (heures && heures.selecteur) ? repli('Modèles', [pourquoiBloc, heures ? heures.selecteur : null]) : null,
     convergenceBloc ? repli('Courbes et analyse', [convergenceBloc, blocCommentaire(analyseCommentaire)]) : null,

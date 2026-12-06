@@ -113,6 +113,14 @@ export function phraseSecurite({ baisse = null, alerte = null, orage = false, st
   return alerte ? alerte.texte + suite : null;
 }
 
+/**
+ * La phrase de sécurité est-elle « forte » (encadré) ? Oui : orage, statut baissé, ou rafales au-dessus du maximum de l'aile.
+ * Non : simple « proche du haut de l'aile », affiché discrètement.
+ */
+export function securiteForte({ baisse = null, alerte = null, orage = false } = {}) {
+  return !!orage || causesBaisse(baisse).length > 0 || !!(alerte && alerte.depasse);
+}
+
 // ---------------------------------------------------------------- ligne d'aile, heures regroupées
 
 const HEURE = 3600000;

@@ -95,12 +95,17 @@ export function raisonAnnule(c) {
   return `plus aucun modèle ne voit de créneau (hier : ${hier} modèle${hier > 1 ? 's' : ''} en ${hier > 1 ? 'voyaient' : 'voyait'} un)`;
 }
 
-/** Phrase de vent d'une évolution (core.js `convergence`) : « Annoncé 13 nd ; il y a 3 jours on annonçait 17 nd : ça baisse ». */
+/**
+ * Phrase de vent d'une évolution (core.js `convergence`) : « Moyenne de 4 modèles sur le créneau : 10 nd aujourd'hui, contre 8 nd
+ * il y a 3 jours (vent : ça monte) ». Source : `evolution` = vent moyen, sur les heures du créneau, des `nb` modèles qui ont une
+ * prévision aujourd'hui et il y a `de` jours (ce n'est donc pas le vent du seul modèle affiché en haut).
+ */
 export function phraseEvolution(ev) {
   if (!ev) return null;
   const quand = ev.de === 1 ? 'hier' : `il y a ${ev.de} jours`;
   const mot = ev.sens === 'baisse' ? 'ça baisse' : ev.sens === 'monte' ? 'ça monte' : 'stable';
-  return `Annoncé ${formatValeur(ev.ventVers, 'nd')} ; ${quand} on annonçait ${formatValeur(ev.ventDe, 'nd')} (vent : ${mot})`;
+  const qui = ev.nb > 1 ? `Moyenne de ${ev.nb} modèles sur le créneau` : 'Un seul modèle, sur le créneau';
+  return `${qui} : ${formatValeur(ev.ventVers, 'nd')} aujourd'hui, contre ${formatValeur(ev.ventDe, 'nd')} ${quand} (vent : ${mot})`;
 }
 
 /** Verdict : une phrase qui dit combien de modèles voient un créneau, construite à partir des modèles de la case. */
@@ -370,11 +375,85 @@ export function meteoGros(m, fuseau, { masquerCiel = false } = {}) {
   const p = phraseMeteo(m, fuseau, { masquerCiel });
   if (!p) return null;
   return h('span', { class: 'carte-meteo' },
-    p.ciel ? h('span', { class: 'meteo-ciel' }, pictoCiel(m.averseVers !== null ? 'pluie' : m.ciel, 24), h('span', {}, p.ciel)) : null,
-    // Le palier se lit avec le ressenti, collé à lui (« ressenti −8 °C · Gelé ») : ce n'est pas de la glace sur l'eau.
-    h('span', { class: 'carte-froid' }, h('span', {}, p.temp, p.ressenti || m.palier ? ',' : null),
-      h('span', { class: 'carte-ressenti' }, p.ressenti ? h('span', {}, p.ressenti) : null,
-        m.palier ? [p.ressenti ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { class: 'sr' }, 'froid ressenti : '), pastillePalier(m.palier)] : null)));
+    p.ciel ? h('span', { class: 'chip meteo-ciel' }, pictoCiel(m.averseVers !== null ? 'pluie' : m.ciel, 22), h('span', {}, p.ciel)) : null,
+    // Température et ressenti dans une pastille ; le palier se lit juste après (ce n'est pas de la glace sur l'eau).
+    h('span', { class: 'chip' }, p.temp, p.ressenti ? `, ${p.ressenti}` : null),
+    m.palier ? h('span', { class: 'carte-ressenti' },
+      h('span', { class: 'sr' }, 'froid ressenti : '), pastillePalier(m.palier)) : null);
+}
+
+// ---------------------------------------------------------------- vent en grand, manche à air
+
+/** Nombre d'anneaux de la manche à air (dessin : 5 bandes au plus). */
+export const ANNEAUX_MANCHE = 5;
+
+/**
+ * Niveau de vent 0 à 5 pour la manche à air et la bande du tableau, lu dans le profil : la plage va du minimum au maximum
+ * des plages d'ailes (profil.ailes). Sous le minimum : 0 ; ensuite 1 à 5 par cinquièmes de la plage. Affichage seulement.
+ */
+export function niveauVent(v, profil) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || !profil || !profil.ailes || !profil.ailes.length) return null;
+  const vmin = Math.min(...profil.ailes.map((a) => a.vent_min_nd));
+  const vmax = Math.max(...profil.ailes.map((a) => a.vent_max_nd));
+  if (v < vmin) return 0;
+  if (v >= vmax || vmax <= vmin) return ANNEAUX_MANCHE;
+  return 1 + Math.min(ANNEAUX_MANCHE - 1, Math.floor(((v - vmin) / (vmax - vmin)) * ANNEAUX_MANCHE));
+}
+
+/** Manche à air décorative (SVG) : plus le vent est fort, plus il y a d'anneaux gonflés et plus elle est horizontale. */
+export function mancheAAir(niveau) {
+  if (niveau === null || niveau === undefined) return null;
+  const k = Math.max(1, niveau);
+  const mou = niveau === 0 ? 0.4 : 1;
+  const affaissement = 85 * (1 - niveau / ANNEAUX_MANCHE);
+  const segments = [];
+  for (let i = 0; i < k; i += 1) {
+    const x0 = i * 11;
+    const x1 = x0 + 11;
+    const h0 = (7.5 - i * 1) * mou;
+    const h1 = (7.5 - (i + 1) * 1) * mou;
+    segments.push(s('path', { d: `M${x0} ${-h0} L${x1} ${-h1} L${x1} ${h1} L${x0} ${h0} Z`, class: `manche-bande manche-bande--${i % 2 ? 'b' : 'a'}` }));
+  }
+  return s('svg', { class: 'manche', viewBox: '0 0 68 50', width: 68, height: 50, 'aria-hidden': 'true', focusable: 'false' },
+    s('path', { d: 'M7 4 V48', class: 'manche-mat' }),
+    s('g', { transform: `translate(7 9) rotate(${affaissement})` }, ...segments));
+}
+
+/** Pastille de direction : petite flèche (vers où va le vent) et le point cardinal écrit. */
+function pastilleDirection(dir) {
+  if (typeof dir !== 'number' || !Number.isFinite(dir)) return h('span', { class: 'chip chip--dir' }, 'direction indisponible');
+  return h('span', { class: 'chip chip--dir' },
+    s('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false' },
+      s('g', { transform: `rotate(${Math.round(dir + 180)} 8 8)`, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+        s('path', { d: 'M8 14 V2 M3.5 6.5 L8 2 L12.5 6.5' }))),
+    h('span', {}, `vent du ${formatDirection(dir)}`));
+}
+
+/**
+ * Le vent du créneau en grand : étiquette, chiffre (vent moyen) et unité, pastille de direction, manche à air.
+ * Les valeurs viennent de resumeCreneau ; une valeur absente s'écrit « indisponible ».
+ */
+export function ventGros(e, c, { manche = true } = {}) {
+  const r = resumeCreneau(c.creneau, serieDeLaCase(e, c), e.profil);
+  const texte = intervalleVent(r.ventMin, r.ventMax, e.profil);
+  const dispo = r.ventMin !== null;
+  const nombre = dispo ? texte.replace(/ nd$/, '') : texte;
+  const milieu = dispo ? (r.ventMin + r.ventMax) / 2 : null;
+  return h('span', { class: 'cle cle--vent' },
+    h('span', { class: 'cle-texte' },
+      h('span', { class: 'etiq' }, 'Vent moyen'),
+      h('span', { class: 'grand' }, h('span', { class: `grand-num${nombre.length > 5 ? ' grand-num--long' : ''}` }, nombre), dispo ? h('span', { class: 'grand-unite' }, 'nd') : null)),
+    manche ? mancheAAir(niveauVent(milieu, e.profil)) : null,
+    pastilleDirection(r.dir));
+}
+
+/** Heures et aile du créneau, en étiquette et chiffre. */
+export function heuresEtAile(e, c) {
+  const a = texteAiles(e, c);
+  return h('span', { class: 'cles cles--bas' },
+    h('span', { class: 'cle' }, h('span', { class: 'etiq' }, 'Créneau'), h('span', { class: 'moyen' }, plageTexte(c.creneau, e.profil.fuseau))),
+    a ? h('span', { class: 'cle' }, h('span', { class: 'etiq' }, 'Aile'),
+      h('span', { class: 'moyen aile' }, iconeAile(), h('span', {}, a))) : null);
 }
 
 /** Détails de la météo en petit : conseil de tenue, pluie, modèle, heures sans donnée (liste de textes). */
