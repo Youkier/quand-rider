@@ -91,5 +91,19 @@
       "Edit(./.gitignore)",
       "Edit(./CLAUDE.md)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/hooks/etat-projet.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

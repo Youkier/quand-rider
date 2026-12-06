@@ -103,3 +103,11 @@ Compte **Youkier**, auteur des commits `Mathieu <41308450+Youkier@users.noreply.
 ## Journal
 
 Consigner chaque décision importante dans `docs/decisions.md` (date, décision, raison), en une ou deux lignes.
+
+## Suivi du projet (Notion)
+
+- **ID projet : WGF.** Décisions numérotées WGF-Dnn ; le journal du dépôt reste la référence : `docs/decisions.md`.
+- **ÉTAT courant : `docs/STATE.md`** (45 lignes au plus). Il est injecté à chaque démarrage par le hook `.claude/hooks/etat-projet.mjs` ; c'est la première source à croire, `PLAN.md` garde le détail.
+- **Début de séance : `/reprise`.** **Fin de séance : `/journal`**, avant le `git push`, même pour une séance courte.
+- Adresses Notion (pages projet, bases 📓 Journal et 📦 Livrables) : dans le fichier personnel `~/.claude/CLAUDE.md`, hors dépôt. **Ne jamais écrire d'adresse Notion dans ce dépôt (il est public).** Le connecteur Notion crée et modifie des pages, mais ne peut pas interroger une base (offre Notion actuelle).
+- Rien de secret dans Notion (ni clé, ni jeton, ni valeur de `.env`).
