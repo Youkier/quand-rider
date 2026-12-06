@@ -57,10 +57,15 @@ Référence : `docs/cadrage.md`. Une étape se termine par ses critères d'accep
 
 - [x] Tranché (2026-12-05, `docs/etape6.md`) : plafond annoncé par (lac, jour), une notification par passage, historique maison et fichier préparé après le rodage.
 - [x] `scripts/alerts.mjs` (à blanc par défaut), `site/src/alertes.js`, `changements` avec plafond, `alerts.yml` (crons `timezone: Europe/Paris`, passage déduit de l'heure de Paris), `state.json` sur la branche `donnees` (2026-12-05).
-- [ ] Rodage : orage annoncé hors créneau dans l'alerte (donnée à exposer par `core`) ; crons désactivés après 60 jours sans activité ; Doute → Possible renotifié (à confirmer).
-- [ ] Secret `NTFY_TOPIC` saisi par Mathieu ; abonnement sur son téléphone ; une notification de test (accord de Mathieu).
+- [x] Doute → Possible renotifié : confirmé par Mathieu (2026-12-05).
+- [x] Secret `NTFY_TOPIC` saisi par Mathieu ; abonnement sur son téléphone ; notification de test reçue (2026-12-05).
+- [x] Notification courte (jours seulement, un statut par jour) et option « test » du lancement à la main (2026-12-05).
+- [x] Heures de silence 21 h – 9 h, passages 9 h et 18 h 05 avec deux tentatives de secours (2026-12-06, après un passage lancé par GitHub avec 6 h de retard).
+- [ ] Rodage : orage annoncé hors créneau dans l'alerte (donnée à exposer par `core`) ; pause GitHub après 60 jours sans activité (à surveiller).
 
 ## Étape 7 – Rodage (une semaine)
+
+- [ ] Vérifier chaque jour l'heure réelle des passages planifiés ; si les retards persistent, déclencheur externe (cron-job.org).
 
 - [ ] Comparer prévisions, alertes et conditions réelles ; ajuster seuils et note.
 

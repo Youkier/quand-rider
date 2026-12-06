@@ -5,24 +5,24 @@
 **Phase** : étape 7 (rodage) — alertes en service depuis le 05/12. Détail : `PLAN.md`.
 
 ## ✅ Acquis
-- Étapes 0, 1 (API Open-Meteo vérifiée), 3 (`core.js` + tests) et 5 (publication GitHub Pages) terminées
-- Page refondue : tendances sur 7 modèles déterministes jusqu'à J+10, statuts Possible / Probable / Doute / Go / Annulé, lien profond, détail simplifié après essai (04/12)
-- Alertes en service (05/12) : notification courte (jours seulement), crons 9 h et 18 h 05 × 3 tentatives, silence 21 h – 9 h, mémoire sur la branche `donnees`, option « test » au lancement à la main
+- Étapes 0, 1, 3, 5 et 6 terminées ; page refondue (7 modèles, statuts, spots perso et groupes, météo visuelle, statut baissé par rafales ou froid)
+- Alertes en service : notification courte (jours seulement), passages 9 h et 18 h 05 avec 2 tentatives de secours, silence 21 h – 9 h, mémoire sur la branche `donnees`, option « test »
+- Suivi de projet : `docs/STATE.md`, hook de démarrage, `/reprise` et `/journal`
 
 ## 🚧 En cours
-- Rodage : vérifier que les passages planifiés partent à l'heure (GitHub a eu 6 h de retard le 05/12) ; orage hors créneau dans l'alerte ; pause GitHub après 60 j (à surveiller)
+- Rodage : vérifier que GitHub lance les passages planifiés à l'heure (6 h de retard le 05/12, passage de 7 h 30 sauté le 06/12)
 - Petites dettes de l'étape 4 (classement d'une heure écrit deux fois, verdict recalculé dans la vue, résumé « Aucun »)
 
 ## ➡️ 3 prochaines actions
-1. Contrôler les passages planifiés des prochains jours (heure réelle de lancement)
-2. Si les retards persistent : déclencheur externe (cron-job.org)
-3. Mettre à jour les skills `calcul-creneaux` et `open-meteo` (paragraphes devenus faux le 03/12), puis les dettes de l'étape 4
+1. Contrôler l'heure réelle des passages du 06/12 au soir et des jours suivants
+2. Si les retards persistent : déclencheur externe (cron-job.org + jeton GitHub)
+3. Orage hors créneau dans l'alerte ; mettre à jour les skills `calcul-creneaux`, `open-meteo`, `deploiement`
 
 ## 🙋 Ce qui attend Mathieu
-- Signaler toute notification à tort, manquante ou tardive
-- Valider les coordonnées de Mallet et Pareloup sur une carte
-- Essai sur le Pixel : défilement du tableau, pastilles, lien Windy, export/import, réglages
-- Valider les seuils du commentaire d'analyse (pression)
+- Signaler toute notification à tort, manquante ou tardive, et les sessions annoncées non navigables
+- Essai sur le Pixel : spots, groupes, météo visuelle, réglages
+- Valider les coordonnées de Mallet et Pareloup ; valider les seuils du commentaire d'analyse (pression)
+- Texte du détail quand un statut est baissé (« 7 modèles sur 7 » sous un Possible) : à juger
 
 ## ⏭️ Ensuite
 - Étape 7 : une semaine de rodage sur l'eau (prévisions ↔ alertes ↔ réel), ajuster seuils et note
@@ -38,7 +38,7 @@
 - WGF-D07 — Orage AROME : seuil CAPE ≥ 1000 J/kg, réglable (02/12)
 - WGF-D08 — Ensembles abandonnés : tendances sur 7 modèles déterministes + historique Previous Runs (03/12)
 - WGF-D09 — Alertes : plafond par (lac, jour), une notification courte par passage (jours seulement) ; Doute → Possible renotifié (05/12)
-- WGF-D10 — Silence 21 h – 9 h, passages 9 h et 18 h 05 avec 2 tentatives de secours (06/12)
+- WGF-D10 — Silence 21 h – 9 h ; passages 9 h et 18 h 05 + 2 tentatives de secours (06/12)
 
 ## ❓ Questions ouvertes
 - Balises temps réel : une seule trouvée (Vichy)
