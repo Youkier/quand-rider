@@ -235,7 +235,7 @@ function resume(e, c, evs, evolution, pluie, rose) {
     rose,
     h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true, mot })),
     securite ? h('p', { class: `securite${orage ? ' securite--orage' : ''}${securiteForte({ baisse: c.baisse, alerte, orage }) ? '' : ' securite--douce'}` }, h('span', { 'aria-hidden': 'true' }, '⚠ '), securite) : null,
-    c.creneau ? ventGros(e, c, { manche: false }) : null,
+    c.creneau ? ventGros(e, c) : null,
     c.creneau ? heuresEtAile(e, c) : null,
     m ? h('p', { class: 'detail-meteo' }, meteoGros(m, e.profil.fuseau)) : null,
     evol ? h('p', { class: 'detail-evol' }, sens && !vent ? [fleche(sens, { decorative: true }), ' '] : null, evol) : null,

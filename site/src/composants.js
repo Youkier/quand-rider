@@ -382,41 +382,15 @@ export function meteoGros(m, fuseau, { masquerCiel = false } = {}) {
       h('span', { class: 'sr' }, 'froid ressenti : '), pastillePalier(m.palier)) : null);
 }
 
-// ---------------------------------------------------------------- vent en grand, manche à air
-
-/** Nombre d'anneaux de la manche à air (dessin : 5 bandes au plus). */
-export const ANNEAUX_MANCHE = 5;
+// ---------------------------------------------------------------- vent en grand, rafales
 
 /**
- * Niveau de vent 0 à 5 pour la manche à air et la bande du tableau, lu dans le profil : la plage va du minimum au maximum
- * des plages d'ailes (profil.ailes). Sous le minimum : 0 ; ensuite 1 à 5 par cinquièmes de la plage. Affichage seulement.
+ * Rafales fortes sur un créneau : la rafale maximale dépasse le haut de plage de la plus grande aile du créneau
+ * (même idée que « rafales fortes » heure par heure dans le détail). Rafales ou ailes inconnues : non.
  */
-export function niveauVent(v, profil) {
-  if (typeof v !== 'number' || !Number.isFinite(v) || !profil || !profil.ailes || !profil.ailes.length) return null;
-  const vmin = Math.min(...profil.ailes.map((a) => a.vent_min_nd));
-  const vmax = Math.max(...profil.ailes.map((a) => a.vent_max_nd));
-  if (v < vmin) return 0;
-  if (v >= vmax || vmax <= vmin) return ANNEAUX_MANCHE;
-  return 1 + Math.min(ANNEAUX_MANCHE - 1, Math.floor(((v - vmin) / (vmax - vmin)) * ANNEAUX_MANCHE));
-}
-
-/** Manche à air décorative (SVG) : plus le vent est fort, plus il y a d'anneaux gonflés et plus elle est horizontale. */
-export function mancheAAir(niveau) {
-  if (niveau === null || niveau === undefined) return null;
-  const k = Math.max(1, niveau);
-  const mou = niveau === 0 ? 0.4 : 1;
-  const affaissement = 85 * (1 - niveau / ANNEAUX_MANCHE);
-  const segments = [];
-  for (let i = 0; i < k; i += 1) {
-    const x0 = i * 11;
-    const x1 = x0 + 11;
-    const h0 = (7.5 - i * 1) * mou;
-    const h1 = (7.5 - (i + 1) * 1) * mou;
-    segments.push(s('path', { d: `M${x0} ${-h0} L${x1} ${-h1} L${x1} ${h1} L${x0} ${h0} Z`, class: `manche-bande manche-bande--${i % 2 ? 'b' : 'a'}` }));
-  }
-  return s('svg', { class: 'manche', viewBox: '0 0 68 50', width: 68, height: 50, 'aria-hidden': 'true', focusable: 'false' },
-    s('path', { d: 'M7 4 V48', class: 'manche-mat' }),
-    s('g', { transform: `translate(7 9) rotate(${affaissement})` }, ...segments));
+export function rafalesFortesCreneau(rafalesMax, ailes, profil) {
+  const plages = (ailes || []).map((id) => profil.ailes.find((a) => a.id === id)).filter(Boolean).map((a) => a.vent_max_nd);
+  return Number.isFinite(rafalesMax) && plages.length > 0 && rafalesMax > Math.max(...plages);
 }
 
 /** Pastille de direction : petite flèche (vers où va le vent) et le point cardinal écrit. */
@@ -430,20 +404,26 @@ function pastilleDirection(dir) {
 }
 
 /**
- * Le vent du créneau en grand : étiquette, chiffre (vent moyen) et unité, pastille de direction, manche à air.
- * Les valeurs viennent de resumeCreneau ; une valeur absente s'écrit « indisponible ».
+ * Le vent du créneau en grand : vent moyen (gros chiffre), rafales maximales à côté, pastille de direction.
+ * Rafales au-dessus du haut de l'aile : en orange avec « fortes ». Les valeurs viennent de resumeCreneau ;
+ * une valeur absente s'écrit « indisponible ».
  */
-export function ventGros(e, c, { manche = true } = {}) {
+export function ventGros(e, c) {
   const r = resumeCreneau(c.creneau, serieDeLaCase(e, c), e.profil);
   const texte = intervalleVent(r.ventMin, r.ventMax, e.profil);
   const dispo = r.ventMin !== null;
   const nombre = dispo ? texte.replace(/ nd$/, '') : texte;
-  const milieu = dispo ? (r.ventMin + r.ventMax) / 2 : null;
+  const rafDispo = Number.isFinite(r.rafalesMax);
+  const fortes = rafalesFortesCreneau(r.rafalesMax, r.ailes, e.profil);
   return h('span', { class: 'cle cle--vent' },
     h('span', { class: 'cle-texte' },
       h('span', { class: 'etiq' }, 'Vent moyen'),
       h('span', { class: 'grand' }, h('span', { class: `grand-num${nombre.length > 5 ? ' grand-num--long' : ''}` }, nombre), dispo ? h('span', { class: 'grand-unite' }, 'nd') : null)),
-    manche ? mancheAAir(niveauVent(milieu, e.profil)) : null,
+    h('span', { class: `cle-raf${fortes ? ' cle-raf--fortes' : ''}` },
+      h('span', { class: 'etiq' }, fortes ? 'Rafales fortes' : 'Rafales'),
+      rafDispo
+        ? h('span', { class: 'grand grand--raf' }, h('span', { class: 'sr' }, "jusqu'à "), h('span', { class: 'raf-num' }, String(Math.round(r.rafalesMax))), h('span', { class: 'grand-unite' }, 'nd'))
+        : h('span', { class: 'raf-nd' }, 'indisponible')),
     pastilleDirection(r.dir));
 }
 
