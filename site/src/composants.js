@@ -385,12 +385,14 @@ export function meteoGros(m, fuseau, { masquerCiel = false } = {}) {
 // ---------------------------------------------------------------- vent en grand, rafales
 
 /**
- * Rafales fortes sur un créneau : la rafale maximale dépasse le haut de plage de la plus grande aile du créneau
- * (même idée que « rafales fortes » heure par heure dans le détail). Rafales ou ailes inconnues : non.
+ * Rafales fortes sur un créneau : au moins une heure dont la rafale dépasse le haut de plage de l'aile de cette heure
+ * (même règle que « rafales fortes » heure par heure dans le détail). Rafale ou aile inconnue pour une heure : non.
  */
-export function rafalesFortesCreneau(rafalesMax, ailes, profil) {
-  const plages = (ailes || []).map((id) => profil.ailes.find((a) => a.id === id)).filter(Boolean).map((a) => a.vent_max_nd);
-  return Number.isFinite(rafalesMax) && plages.length > 0 && rafalesMax > Math.max(...plages);
+export function rafalesFortesCreneau(heures, profil) {
+  return (heures || []).some((x) => {
+    const a = x.aile === null || x.aile === undefined ? null : profil.ailes.find((y) => y.id === x.aile);
+    return !!a && Number.isFinite(x.rafales) && x.rafales > a.vent_max_nd;
+  });
 }
 
 /** Pastille de direction : petite flèche (vers où va le vent) et le point cardinal écrit. */
@@ -414,7 +416,9 @@ export function ventGros(e, c) {
   const dispo = r.ventMin !== null;
   const nombre = dispo ? texte.replace(/ nd$/, '') : texte;
   const rafDispo = Number.isFinite(r.rafalesMax);
-  const fortes = rafalesFortesCreneau(r.rafalesMax, r.ailes, e.profil);
+  const fortes = rafalesFortesCreneau(c.creneau.heures, e.profil);
+  // Arrondi supérieur quand elles sont fortes : jamais « 18 nd » affiché en orange pour une aile qui monte à 18 nd.
+  const rafAffichee = rafDispo ? (fortes ? Math.ceil(r.rafalesMax) : Math.round(r.rafalesMax)) : null;
   return h('span', { class: 'cle cle--vent' },
     h('span', { class: 'cle-texte' },
       h('span', { class: 'etiq' }, 'Vent moyen'),
@@ -422,7 +426,7 @@ export function ventGros(e, c) {
     h('span', { class: `cle-raf${fortes ? ' cle-raf--fortes' : ''}` },
       h('span', { class: 'etiq' }, fortes ? 'Rafales fortes' : 'Rafales'),
       rafDispo
-        ? h('span', { class: 'grand grand--raf' }, h('span', { class: 'sr' }, "jusqu'à "), h('span', { class: 'raf-num' }, String(Math.round(r.rafalesMax))), h('span', { class: 'grand-unite' }, 'nd'))
+        ? h('span', { class: 'grand grand--raf' }, h('span', { class: 'sr' }, "jusqu'à "), h('span', { class: 'raf-num' }, String(rafAffichee)), h('span', { class: 'grand-unite' }, 'nd'))
         : h('span', { class: 'raf-nd' }, 'indisponible')),
     pastilleDirection(r.dir));
 }
