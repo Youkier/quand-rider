@@ -5,7 +5,7 @@ Plan du tech-lead du 2026-12-05, décisions de Mathieu dans `docs/decisions.md` 
 ## Règles
 
 - **Passages** (heure de Paris) :
-  - 7 h 30 : changements du jour J seulement ;
+  - 7 h 30, devenu 9 h le 2026-12-06 (heures de silence 21 h – 9 h) : changements du jour J seulement ;
   - 18 h 05 : changements de J à J+10.
   Une clé (lac, jour) hors du passage garde son état et sera traitée au passage suivant.
 - **Anti-spam** (`core.changements`) :

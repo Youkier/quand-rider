@@ -8,7 +8,7 @@ import { configurationEffective, ecartsVides } from '../site/src/reglages.js';
 import { messageAlerte } from '../site/src/alertes.js';
 import { charger } from '../site/src/openmeteo.js';
 import {
-  executer, lireOptions, deduirePassage, joursDuPassage, raisonsIncompletes, jsonTrie, corpsNtfy,
+  executer, lireOptions, deduirePassage, enSilence, joursDuPassage, raisonsIncompletes, jsonTrie, corpsNtfy,
   URL_NTFY, URL_PAGE,
 } from '../scripts/alerts.mjs';
 
@@ -291,4 +291,28 @@ test('--maintenant surcharge l\'horloge : 17 h UTC un jour d\'hiver = 18h', asyn
   const m = monde();
   const { sortie } = await lancer(m, { argv: [`--maintenant=${new Date(MAINTENANT + 8 * 3600000).toISOString()}`] });
   assert.match(sortie, /Passage 18h/);
+});
+
+test('enSilence : 21 h – 9 h à Paris (été compris), réglage absent = jamais', () => {
+  const p = { fuseau: 'Europe/Paris', alertes: { silence_debut_h: 21, silence_fin_h: 9 } };
+  assert.equal(enSilence(Date.parse('2026-12-05T22:55:00Z'), heureLocale, p), true); // 23 h 55
+  assert.equal(enSilence(Date.parse('2026-12-06T07:59:00Z'), heureLocale, p), true); // 8 h 59
+  assert.equal(enSilence(Date.parse('2026-12-06T08:00:00Z'), heureLocale, p), false); // 9 h
+  assert.equal(enSilence(Date.parse('2026-12-05T19:59:00Z'), heureLocale, p), false); // 20 h 59
+  assert.equal(enSilence(Date.parse('2026-07-05T19:00:00Z'), heureLocale, p), true); // 21 h en été
+  assert.equal(enSilence(Date.parse('2026-12-05T22:55:00Z'), heureLocale, { fuseau: 'Europe/Paris' }), false);
+});
+
+test('passage planifié en retard (23 h 55) : heures de silence, ni envoi ni écriture ; --passage passe outre', async () => {
+  const tard = MAINTENANT + 14 * 3600000; // 10 h + 14 h = minuit à Paris
+  const m = monde();
+  const { code, sortie } = await lancer(m, { argv: ['--envoyer'], env: { NTFY_TOPIC: TOPIC }, forcer: 1, maintenant: tard });
+  assert.equal(code, 0);
+  assert.match(sortie, /Heures de silence/);
+  assert.equal(m.posts.length, 0);
+  assert.equal(ETAT in m.ecrits, false);
+  const m2 = monde();
+  const manuel = await lancer(m2, { argv: ['--passage=18h', '--envoyer'], env: { NTFY_TOPIC: TOPIC }, forcer: 1, maintenant: tard });
+  assert.equal(manuel.code, 0);
+  assert.equal(m2.posts.length, 1);
 });

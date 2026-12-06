@@ -1,7 +1,7 @@
 # Alertes ntfy de Quand Rider (étape 6, plan : docs/etape6.md).
 #
 # Ce que fait ce workflow :
-#   1. à 7 h 30 et 18 h 05, heure de Paris (clé `timezone`, documentation GitHub « Workflow syntax »,
+#   1. à 9 h et 18 h 05 (plus deux tentatives de secours, 20 et 40 minutes après), heure de Paris (clé `timezone`, documentation GitHub « Workflow syntax »,
 #      vérifiée le 2026-12-05), ou lancé à la main depuis l'onglet Actions ;
 #   2. lance les tests de référence ; si un test échoue, rien n'est envoyé ;
 #   3. récupère la mémoire des alertes (state.json) sur la branche `donnees` (créée au premier passage) ;
@@ -18,10 +18,22 @@
 name: Alertes ntfy
 
 on:
+  # GitHub retarde (jusqu'à plusieurs heures, constaté le 2026-12-05) ou abandonne les passages planifiés quand ses serveurs
+  # sont chargés : trois tentatives par passage. La mémoire des alertes évite les doublons (le premier qui tourne envoie,
+  # les suivants ne trouvent rien de nouveau) ; un passage qui tombe dans les heures de silence (21 h – 9 h, profile.json)
+  # n'envoie rien. Le passage du matin garde le nom « 7h30 » dans le code (jour J seulement), mais part à 9 h.
   schedule:
-    - cron: '30 7 * * *'
+    - cron: '0 9 * * *'
+      timezone: "Europe/Paris"
+    - cron: '20 9 * * *'
+      timezone: "Europe/Paris"
+    - cron: '40 9 * * *'
       timezone: "Europe/Paris"
     - cron: '5 18 * * *'
+      timezone: "Europe/Paris"
+    - cron: '25 18 * * *'
+      timezone: "Europe/Paris"
+    - cron: '45 18 * * *'
       timezone: "Europe/Paris"
   workflow_dispatch:
     inputs:
@@ -121,4 +133,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit --quiet -m "Mémoire des alertes ($PASSAGE)"
-          git push --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:donnees
+          # Trois essais : un push perdu après un envoi ferait renvoyer la même alerte par la tentative suivante.
+          for essai in 1 2 3; do
+            if git push --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:donnees; then exit 0; fi
+            echo "Enregistrement refusé (essai $essai sur 3)."
+            sleep 15
+          done
+          exit 1

@@ -57,6 +57,20 @@ export function deduirePassage(maintenant, heureLocale, fuseau) {
   return heureLocale(maintenant, fuseau) < 13 ? '7h30' : '18h';
 }
 
+/**
+ * Heures de silence (choix de Mathieu, 2026-12-06) : un passage planifié que GitHub lance en retard, entre
+ * profil.alertes.silence_debut_h et silence_fin_h (heure de Paris), n'envoie rien et n'écrit rien ; les changements
+ * partent au passage suivant. Sans réglage : pas de silence.
+ */
+export function enSilence(maintenant, heureLocale, profil) {
+  const a = profil && profil.alertes;
+  if (!a || !Number.isInteger(a.silence_debut_h) || !Number.isInteger(a.silence_fin_h)) return false;
+  const h = heureLocale(maintenant, profil.fuseau);
+  return a.silence_debut_h > a.silence_fin_h
+    ? h >= a.silence_debut_h || h < a.silence_fin_h
+    : h >= a.silence_debut_h && h < a.silence_fin_h;
+}
+
 /** Jours couverts par le passage : J pour 7h30, tous les jours du bilan (J à J+10) pour 18h. */
 export function joursDuPassage(passage, joursDuBilan) {
   return passage === '7h30' ? joursDuBilan.slice(0, 1) : [...joursDuBilan];
@@ -166,6 +180,11 @@ export async function executer({
     return 1;
   }
   const { profil, lacs } = config;
+  // Passage planifié (sans --passage) lancé pendant les heures de silence : rien n'est envoyé ni écrit.
+  if (!options.passage && enSilence(t, d.heureLocale, profil)) {
+    dire(`Heures de silence (${profil.alertes.silence_debut_h} h – ${profil.alertes.silence_fin_h} h, heure de Paris) : passage en retard, rien n'est envoyé ni écrit ; le passage suivant annoncera les changements.`);
+    return 0;
+  }
   const passage = options.passage || deduirePassage(t, d.heureLocale, profil.fuseau);
 
   let charge;

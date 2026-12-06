@@ -1,6 +1,10 @@
 {
   "version": 1,
   "fuseau": "Europe/Paris",
+  "alertes": {
+    "silence_debut_h": 21,
+    "silence_fin_h": 9
+  },
   "profil": {
     "nom": "Profil v1",
     "poids_kg": 90,
