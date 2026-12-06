@@ -101,7 +101,7 @@ export function vueReglages(e) {
       h('div', { class: 'ailes' }, d.ailes.map(carteAile))),
     h('section', { class: 'groupe', 'aria-labelledby': 'titre-lacs' },
       h('h3', { id: 'titre-lacs' }, 'Spots'),
-      h('p', { class: 'aide' }, 'Lacs, spots personnels, directions de vent : cochez où vous êtes dans « Mes spots ».'),
+      h('p', { class: 'aide' }, 'Choisir ses spots, en ajouter, régler les directions de vent : tout se fait dans « Mes spots ».'),
       e.a(e.hrefSpots(), { class: 'bouton bouton--secondaire', id: 'lien-spots' }, 'Ouvrir Mes spots')),
     h('details', { class: 'repli groupe-repli' },
       h('summary', {}, h('span', {}, h('span', { class: 'repli-titre' }, 'Réglages avancés'), h('span', { class: 'repli-sous' }, "Tolérance de direction, durée minimale d'un créneau"))),

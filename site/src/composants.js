@@ -100,7 +100,7 @@ export function phraseEvolution(ev) {
   if (!ev) return null;
   const quand = ev.de === 1 ? 'hier' : `il y a ${ev.de} jours`;
   const mot = ev.sens === 'baisse' ? 'ça baisse' : ev.sens === 'monte' ? 'ça monte' : 'stable';
-  return `Annoncé ${formatValeur(ev.ventVers, 'nd')} ; ${quand} on annonçait ${formatValeur(ev.ventDe, 'nd')} : ${mot}`;
+  return `Annoncé ${formatValeur(ev.ventVers, 'nd')} ; ${quand} on annonçait ${formatValeur(ev.ventDe, 'nd')} (vent : ${mot})`;
 }
 
 /** Verdict : une phrase qui dit combien de modèles voient un créneau, construite à partir des modèles de la case. */
@@ -135,7 +135,7 @@ export function verdict(c, { enAttente = false } = {}) {
 
 /** Nom accessible complet d'une case : « Aydat, mercredi 2 décembre, Go, s'améliore, 10 h à 18 h, aile 7 m ». */
 export function nomAccessible(e, c) {
-  const parts = [titreCase(e, c), libelleStatut(c.statut)];
+  const parts = [titreCase(e, c), c.statut === 'aucun' ? 'pas de créneau' : libelleStatut(c.statut)];
   const baisse = phraseBaisse(c.baisse);
   if (baisse) parts.push(baisse);
   if (sensAffiche(c)) parts.push(libelleTendance(sensAffiche(c)));
@@ -200,7 +200,7 @@ export function roseDesVents({ secteurs, tolerance = 0, dir = null, taille = 96,
     const dedans = dansSecteurs(dir, secteurs, tolerance);
     phrase = `Vent prévu ${formatDirection(dir)}, ${dedans ? 'dans une direction favorable' : 'hors des directions favorables'}.`;
   }
-  const desc = `${phrase} Directions favorables du lac : ${noms(fav) || 'aucun'}${toleres.size ? `, plus ${noms(toleres)} avec la tolérance` : ''}.`;
+  const desc = `${phrase} Directions favorables du spot : ${noms(fav) || 'aucun'}${toleres.size ? `, plus ${noms(toleres)} avec la tolérance` : ''}.`;
   let fleche = null;
   if (aDir) {
     fleche = s('g', { class: 'rose-fleche', transform: `rotate(${nombreSvg(dir)} ${ROSE_C} ${ROSE_C})`, 'aria-hidden': 'true' },
@@ -362,6 +362,28 @@ export function ligneMeteo(m, fuseau, { masquerCiel = false } = {}) {
     h('span', { class: 'meteo-sous' }, [p.pluie, p.modele, p.inconnues].filter(Boolean).join(' · ')));
 }
 
+/**
+ * Météo « en gros » d'une carte de créneau : picto et mot du ciel, puis le froid sur une seule ligne
+ * (« −2 °C, ressenti −8 °C · [Gelé] »). `m` = core.meteoCreneau ; null : rien.
+ */
+export function meteoGros(m, fuseau, { masquerCiel = false } = {}) {
+  const p = phraseMeteo(m, fuseau, { masquerCiel });
+  if (!p) return null;
+  return h('span', { class: 'carte-meteo' },
+    p.ciel ? h('span', { class: 'meteo-ciel' }, pictoCiel(m.averseVers !== null ? 'pluie' : m.ciel, 24), h('span', {}, p.ciel)) : null,
+    // Le palier se lit avec le ressenti, collé à lui (« ressenti −8 °C · Gelé ») : ce n'est pas de la glace sur l'eau.
+    h('span', { class: 'carte-froid' }, h('span', {}, p.temp, p.ressenti || m.palier ? ',' : null),
+      h('span', { class: 'carte-ressenti' }, p.ressenti ? h('span', {}, p.ressenti) : null,
+        m.palier ? [p.ressenti ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { class: 'sr' }, 'froid ressenti : '), pastillePalier(m.palier)] : null)));
+}
+
+/** Détails de la météo en petit : conseil de tenue, pluie, modèle, heures sans donnée (liste de textes). */
+export function meteoPetit(m, fuseau, { masquerCiel = false, conseil = true } = {}) {
+  const p = phraseMeteo(m, fuseau, { masquerCiel });
+  if (!p) return [];
+  return [conseil && m.palier ? p.message : null, p.pluie, p.modele, p.inconnues].filter(Boolean);
+}
+
 /** Groupe compact (bons plans, groupes d'heures) : ciel (picto et mot), température, palier abrégé. */
 export function groupeMeteo(m, fuseau, { modele = false, masquerCiel = false } = {}) {
   const p = phraseMeteo(m, fuseau, { masquerCiel });
@@ -388,7 +410,7 @@ export function meteoDeCase(e, c, { emprunt = false } = {}) {
 export function blocPalier(m) {
   if (!m || !m.palier) return null;
   return h('div', { class: `palier-bloc palier--${m.palier}` },
-    bonhomme(m.palier, 64),
+    bonhomme(m.palier, 44),
     h('p', { class: 'palier-aide' }, `Ressenti ${formatTemp(m.ressentiMin)} au plus bas (air et vent moyen). L'eau n'est pas comptée.`));
 }
 

@@ -2,7 +2,7 @@
 // Les seuils d'affichage (profile.json, section « affichage ») ne changent aucun statut : ils servent seulement
 // à choisir une pastille, la couleur de la date des données et l'avertissement « proche du haut ».
 
-import { formatNombre, formatIntervalle } from './texte.js';
+import { formatNombre, formatIntervalle, causesBaisse, libelleStatut } from './texte.js';
 
 /** Série d'un lac pour un modèle et un décalage (0 = run courant), ou null. */
 export function serieDe(series, lacId, modele, decalage = 0) {
@@ -85,16 +85,52 @@ export function alerteAile(creneau, profil) {
   const maxi = formatNombre(aile.vent_max_nd, 1);
   const raf = rafales === null ? '' : ` · rafales jusqu'à ${formatNombre(rafales)} nd`;
   return {
-    proche, depasse, rafales,
+    proche, depasse, rafales, nom, maxi,
     texte: proche ? `Proche du haut de la ${nom} (max ${maxi} nd)${raf}`
       : `Rafales au-dessus du maximum de la ${nom} (${maxi} nd) : jusqu'à ${formatNombre(rafales)} nd`,
   };
+}
+
+/**
+ * La phrase de sécurité d'une carte de créneau : une seule phrase courte, sans répétition. Par ordre de gravité :
+ * orage ; statut baissé (rafales et/ou ressenti, avec le maximum de l'aile quand les rafales le dépassent) ;
+ * avertissement d'aile seul (proche du haut, rafales au-dessus du maximum). Rien à signaler : null.
+ * `baisse` = c.baisse de core.js ; `alerte` = alerteAile ; `orage` : vrai si la météo du créneau annonce un orage.
+ */
+export function phraseSecurite({ baisse = null, alerte = null, orage = false, statut = null, autres = [] } = {}) {
+  if (orage) return 'Orage annoncé : ne pas naviguer.';
+  const liste = causesBaisse(baisse);
+  const rafalesEnCause = liste.some((x) => x.type === 'rafales');
+  const suite = autres.length ? ` · ${autres.join(' · ')}` : '';
+  if (liste.length) {
+    // « Statut baissé de Probable à Possible : rafales jusqu'à 36 nd (max de la 7 m : 18 nd), ressenti −8 °C »
+    const de = baisse.de && statut ? ` de ${libelleStatut(baisse.de)} à ${libelleStatut(statut)}` : '';
+    const causes = liste.map((c) => (c.type === 'rafales' && alerte && alerte.depasse
+      ? `${c.texte} (max de la ${alerte.nom} : ${alerte.maxi} nd)` : c.texte)).join(', ');
+    const phrase = `Statut baissé${de} : ${causes}`;
+    return (alerte && !rafalesEnCause ? `${phrase}. ${alerte.texte}` : phrase) + suite;
+  }
+  return alerte ? alerte.texte + suite : null;
 }
 
 // ---------------------------------------------------------------- ligne d'aile, heures regroupées
 
 const HEURE = 3600000;
 const plageAile = (a) => `${formatNombre(a.vent_min_nd, 1)}–${formatNombre(a.vent_max_nd, 1)} nd`;
+
+/** Autres ailes qui couvrent les rafales du créneau quand elles dépassent sa plage : « la 5 m couvre 18–25 nd » (liste). */
+export function ailesCouvrantRafales(creneau, profil) {
+  if (!creneau || !Array.isArray(creneau.heures)) return [];
+  const ids = [];
+  for (const e of creneau.heures) if (e.aile !== null && !ids.includes(e.aile)) ids.push(e.aile);
+  const utilisees = ids.map((id) => profil.ailes.find((a) => a.id === id)).filter(Boolean);
+  const rafs = nombres(creneau.heures.map((e) => e.rafales));
+  if (!utilisees.length || !rafs.length) return [];
+  const rafales = Math.max(...rafs);
+  if (rafales <= Math.max(...utilisees.map((a) => a.vent_max_nd))) return [];
+  return profil.ailes.filter((a) => !ids.includes(a.id) && a.vent_min_nd <= rafales && rafales <= a.vent_max_nd)
+    .map((a) => `la ${nomAile(profil, a.id)} couvre ${plageAile(a)}`);
+}
 
 /**
  * Ligne d'aile d'un créneau, tirée du profil : « Aile 7 m (12–18 nd) · rafales jusqu'à 21 nd, au-dessus de sa plage ·

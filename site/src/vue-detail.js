@@ -1,6 +1,7 @@
-// vue-detail.js : détail d'un lac et d'un jour (lien profond ?lac=<id>&jour=AAAA-MM-JJ).
-// De haut en bas : en-tête fixe (retour, lac, jour et flèches), résumé, commentaire d'analyse automatique,
-// « pourquoi » (une ligne par modèle), graphique de convergence, heure par heure en liste, « Plus d'infos » replié.
+// vue-detail.js : détail d'un spot et d'un jour (lien profond ?lac=<id>&jour=AAAA-MM-JJ).
+// De haut en bas : en-tête fixe (retour, spot, jour et flèches), carte du créneau, heure par heure, puis trois replis :
+// « Modèles » (une ligne par modèle, choix d'un autre modèle), « Courbes et analyse » (convergence, commentaire automatique),
+// « Plus d'infos ».
 // Aucune règle de calcul : tout vient de core.js (la page dessine et met en forme).
 
 import { h, s, remplacer } from './dom.js';
@@ -15,12 +16,12 @@ import {
 } from './texte.js';
 import {
   serieDe, nomAile, categorieMarge, ligneAile, grouperHeures, resumeAucun, motsRaisons, ventTexte, intervalleVent,
-  resumeCreneau, dirMoyenne,
+  resumeCreneau, dirMoyenne, alerteAile, phraseSecurite, ailesCouvrantRafales,
 } from './resume.js';
 import { MODELES_HISTORIQUE } from './openmeteo.js';
 import {
   badge, fleche, iconeAile, texteAiles, plageTexte, ligneVent, sensAffiche, verdict, phraseEvolution, roseDesVents,
-  ligneMeteo, groupeMeteo, blocPalier, meteoDeCase, pictoCiel,
+  meteoGros, meteoPetit, groupeMeteo, blocPalier, meteoDeCase, pictoCiel,
 } from './composants.js';
 
 // ---------------------------------------------------------------- grille des modèles
@@ -104,7 +105,7 @@ function grille(e, c, lac, ctx) {
 // ---------------------------------------------------------------- balise, liens, navigation
 
 function blocBalise(e, lac) {
-  if (!lac.balise) return h('p', { class: 'aide' }, 'Pas de balise assez proche de ce lac pour être utile.');
+  if (!lac.balise) return h('p', { class: 'aide' }, 'Pas de balise assez proche de ce spot pour être utile.');
   const mesure = e.donnees.balises.find((b) => b.lac === lac.id);
   const nom = lac.balise.nom || 'balise';
   const url = lac.balise.url;
@@ -116,7 +117,7 @@ function blocBalise(e, lac) {
     texte = `Dernière mesure : ${formatValeur(mesure.vent, 'nd')}${dir}, le ${formatDateHeure(mesure.t, e.profil.fuseau)}.`;
   }
   return h('div', { class: 'balise' }, h('p', {}, texte), lien ? h('p', {}, lien) : null,
-    h('p', { class: 'aide' }, 'La balise est représentative du lac seulement si son exposition est comparable.'));
+    h('p', { class: 'aide' }, 'La balise est représentative du spot seulement si son exposition est comparable.'));
 }
 
 function liensExternes(lac) {
@@ -140,7 +141,7 @@ function message(e, texte, lien) {
 
 // ---------------------------------------------------------------- en-tête
 
-/** Haut de page qui défile : retour et choix du lac (libellé visible). */
+/** Haut de page qui défile : retour et choix du spot (libellé visible). */
 function enteteHaut(e, lac, jour) {
   const choix = h('select', { class: 'choix-lac', id: 'choix-lac' },
     e.bilan.lacs.map((l) => {
@@ -150,7 +151,7 @@ function enteteHaut(e, lac, jour) {
   choix.addEventListener('change', () => e.aller(e.hrefDetail(choix.value, jour)));
   return h('div', { class: 'detail-haut' },
     e.a(e.hrefAccueil(), { class: 'retour' }, '← Retour'),
-    h('label', { class: 'choix-lac-label', for: 'choix-lac' }, 'Lac :'),
+    h('label', { class: 'choix-lac-label', for: 'choix-lac' }, 'Spot :'),
     choix);
 }
 
@@ -199,7 +200,7 @@ function blocRose(e, lac, prevue) {
   const tol = e.profil.direction.tolerance_deg;
   const dedans = prevue ? dansSecteurs(prevue.dir, lac.secteurs, tol) : null;
   return h('div', { class: 'detail-rose' },
-    roseDesVents({ secteurs: lac.secteurs, tolerance: tol, dir: prevue ? prevue.dir : null, taille: 96, titre: `Rose des vents de ${lac.nom}` }),
+    roseDesVents({ secteurs: lac.secteurs, tolerance: tol, dir: prevue ? prevue.dir : null, taille: 72, titre: `Rose des vents de ${lac.nom}` }),
     h('p', { class: 'detail-rose-texte' },
       prevue ? [`Vent du ${formatDirection(prevue.dir)}`, h('br'), dedans ? 'direction favorable' : 'direction défavorable']
         : 'Direction indisponible'));
@@ -213,21 +214,38 @@ function resume(e, c, evs, evolution, pluie, rose) {
   const vent = ['probable', 'doute'].includes(c.statut) ? phraseEvolution(evolution) : null;
   const aucun = c.statut === 'aucun' && !c.raisons.includes('jour passé') ? resumeAucun(evs, e.profil) : null;
   const refModele = c.modele ? formatModeleResolution(c.modele) : null;
+  const m = c.creneau ? meteoDeCase(e, c, { emprunt: true }) : null;
+  const orage = !!m && m.ciel === 'orage';
+  const alerte = c.creneau ? alerteAile(c.creneau, e.profil) : null;
+  const securite = c.creneau
+    ? phraseSecurite({ baisse: c.baisse, alerte, orage, statut: c.statut, autres: alerte && alerte.depasse ? ailesCouvrantRafales(c.creneau, e.profil) : [] })
+    : null;
+  // Une seule ligne d'évolution, qui dit de quoi elle parle (le vent) ; sans comparaison d'archives, la tendance du vent.
+  const evol = vent || (sens ? `Tendance du vent : ${libelleTendance(sens)}` : null);
+  // Titre du statut : « Doute : 1 modèle sur 4 » ; l'explication longue passe en petit, dessous.
+  let mot = null;
+  if (c.statut === 'doute') {
+    const couverts = c.parModele.filter((x) => x.couvert);
+    const n = couverts.filter((x) => x.creneau).length;
+    mot = `Doute : ${n} modèle${n > 1 ? 's' : ''} sur ${couverts.length}`;
+  }
+  const petit = [];
+  if (m) petit.push(...meteoPetit(m, e.profil.fuseau));
   return h('div', { class: `detail-tete detail-tete--${c.statut}` },
     rose,
-    h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true }), sens ? fleche(sens) : null,
-      sens ? h('span', { class: 'tendance-texte' }, libelleTendance(sens)) : null),
-    h('p', { class: 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c, { enAttente: e.tendancesEnAttente })),
-    c.baisse ? h('p', { class: 'baisse' }, phraseBaisse(c.baisse)) : null,
-    aucun && refModele ? h('p', { class: 'detail-vent' }, `Prévision ${refModele}`) : null,
-    vent ? h('p', { class: 'detail-evol' }, vent) : null,
+    h('p', { class: 'detail-statut' }, badge(c.statut, { nu: true, mot })),
+    securite ? h('p', { class: `securite${orage ? ' securite--orage' : ''}` }, h('span', { 'aria-hidden': 'true' }, '⚠ '), securite) : null,
     c.creneau ? h('p', { class: 'detail-creneau' }, h('strong', {}, plageTexte(c.creneau, e.profil.fuseau)),
       ailes ? h('span', { class: 'aile' }, iconeAile(), h('span', {}, ailes)) : null) : null,
     infos ? h('p', { class: 'detail-vent' }, `${infos.vent} · ${infos.dir}`) : null,
-    c.creneau ? h('p', { class: 'detail-meteo' }, ligneMeteo(meteoDeCase(e, c, { emprunt: true }), e.profil.fuseau)) : null,
-    ligne ? h('p', { class: 'detail-aile' }, ligne) : null,
+    m ? h('p', { class: 'detail-meteo' }, meteoGros(m, e.profil.fuseau)) : null,
+    evol ? h('p', { class: 'detail-evol' }, sens && !vent ? [fleche(sens, { decorative: true }), ' '] : null, evol) : null,
+    h('p', { class: c.creneau ? 'verdict verdict--petit' : 'verdict' }, aucun ? `Aucun créneau : ${aucun}` : verdict(c, { enAttente: e.tendancesEnAttente })),
+    aucun && refModele ? h('p', { class: 'detail-vent' }, `Prévision ${refModele}`) : null,
+    petit.length ? h('p', { class: 'petit' }, petit.join(' · ')) : null,
+    ligne && !securite ? h('p', { class: 'detail-aile petit' }, ligne) : null,
     c.creneau && pluie && pluie.pendantCreneau
-      ? h('p', { class: 'detail-pluie' }, `Pluie annoncée de ${formatHeure(pluie.debut, e.profil.fuseau)} à ${formatHeure(pluie.fin, e.profil.fuseau)} (${pluie.avec} modèle${pluie.avec > 1 ? 's' : ''} sur ${pluie.nb})`) : null);
+      ? h('p', { class: 'detail-pluie petit' }, `Pluie annoncée de ${formatHeure(pluie.debut, e.profil.fuseau)} à ${formatHeure(pluie.fin, e.profil.fuseau)} (${pluie.avec} modèle${pluie.avec > 1 ? 's' : ''} sur ${pluie.nb})`) : null);
 }
 
 /**
@@ -556,25 +574,27 @@ function heureParHeure(e, c, lac, ctx, idRef) {
     const evs = analyse ? analyse.evaluations.filter((ev) => !ev.raisons.includes('nuit')) : [];
     // Pour le modèle du statut, le créneau surligné est celui du résumé ; pour un autre, son propre meilleur créneau.
     const cren = id === idRef ? c.creneau : (analyse ? analyse.creneau : null);
-    remplacer(titre, `Heure par heure · ${formatModeleResolution(id)}`);
+    remplacer(titre, `Créneaux · ${formatModeleResolution(id)}`);
     if (!evs.length) { remplacer(zone, h('p', { class: 'vide' }, 'Prévision heure par heure indisponible pour ce modèle.')); return; }
     const groupes = grouperHeures(evs, cren);
     const dedans = (t) => !!cren && t >= cren.debut && t < cren.fin;
     const typeDe = (ev) => (ev.orage ? 'orage' : ev.etat === 'indisponible' ? 'indisponible' : ev.etat === 'navigable' ? (dedans(ev.t) ? 'creneau' : 'court') : 'hors');
     const toutes = meteoCreneau(e.donnees.series.filter((x) => x.lac === lac.id), id, evs[0].t, evs[evs.length - 1].t + 3600000, { profil: e.profil, emprunterCiel: true });
     remplacer(zone,
-      h('p', { class: 'aide' }, `${phraseMeteo(toutes, e.profil.fuseau).modele}. Une heure sans donnée s'affiche « indisponible », jamais estimée.`),
+      h('p', { class: 'aide' }, `${toutes.ciel !== null && toutes.cielEmprunte ? `Ciel : ${formatModele(toutes.cielModele)}. ` : ''}Une heure sans donnée s'affiche « indisponible », jamais estimée.`),
       h('ul', { class: 'hg' }, groupes.map((g) => ligneGroupe(e, lac, g, id))),
       h('details', { class: 'repli repli--heures' },
-        h('summary', {}, 'Voir heure par heure'),
+        h('summary', {}, 'Détail heure par heure'),
         h('ul', { class: 'hh' }, evs.map((ev) => ligneHeure(e, lac, ev, typeDe(ev), id)))));
   };
   choix.addEventListener('change', dessiner);
   dessiner();
-  return h('section', { 'aria-labelledby': 'titre-heures' },
-    titre,
-    zone,
-    modeles.length > 1 ? h('div', { class: 'hh-modele' }, h('label', { for: 'choix-modele' }, 'Voir ce que prévoit un autre modèle'), choix) : null);
+  return {
+    section: h('section', { 'aria-labelledby': 'titre-heures' }, titre, zone),
+    // Le choix d'un autre modèle redessine « Heure par heure » : il est rangé dans le repli « Modèles ».
+    selecteur: modeles.length > 1 ? h('div', { class: 'hh-modele' },
+      h('label', { for: 'choix-modele' }, 'Voir ce que prévoit un autre modèle (change « Créneaux »)'), choix) : null,
+  };
 }
 
 // ---------------------------------------------------------------- vue
@@ -645,6 +665,10 @@ export function vueDetail(e, lien) {
       ` vers ${orages.map((ev) => formatHeure(ev.t, e.profil.fuseau)).join(', ')} : ${c.creneau ? 'ces heures sont exclues du créneau' : 'créneau non navigable'}.`)
     : null;
 
+  const heures = heureParHeure(e, c, lac, ctx, idRef);
+  const pourquoiBloc = pourquoi(e, c, lac, ctx, k);
+  const convergenceBloc = c.parModele.some((m) => m.couvert) ? blocConvergence(e, lac, c, ctx, plage) : null;
+
   return h('section', { class: 'detail', 'aria-labelledby': 'titre-detail' },
     enteteHaut(e, lac, c.jour),
     barreJour(e, lac, c.jour),
@@ -652,11 +676,16 @@ export function vueDetail(e, lien) {
     resume(e, c, evs, evolution, pluie, blocRose(e, lac, directionPrevue(e, c, ctx, serie))),
     blocPalier(meteoDeCase(e, c, { emprunt: true })),
     c.statut === 'indisponible' && c.raisons.length ? h('p', { class: 'aide' }, c.raisons.join(' ; ')) : null,
-    blocCommentaire(analyseCommentaire),
     lac.balise ? null : h('p', { class: 'aide note-balise' }, "Pas de balise choisie : vérifiez le vent sur place avant d'aller à l'eau."),
-    heureParHeure(e, c, lac, ctx, idRef),
-    pourquoi(e, c, lac, ctx, k),
-    c.parModele.some((m) => m.couvert) ? blocConvergence(e, lac, c, ctx, plage) : null,
-    plusDInfos(e, c, lac, ctx),
-    h('p', { class: 'avertissement-pied' }, "Aide à la décision : vérifiez une balise en temps réel et les règles du plan d'eau. Un orage rend toujours le créneau non navigable."));
+    heures ? heures.section : null,
+    pourquoiBloc || (heures && heures.selecteur) ? repli('Modèles', [pourquoiBloc, heures ? heures.selecteur : null]) : null,
+    convergenceBloc ? repli('Courbes et analyse', [convergenceBloc, blocCommentaire(analyseCommentaire)]) : null,
+    plusDInfos(e, c, lac, ctx));
+}
+
+/** Repli du détail : fermé au départ, titre et contenu. */
+function repli(titre, contenu) {
+  return h('details', { class: 'repli repli--bloc' },
+    h('summary', {}, titre),
+    h('div', { class: 'repli-corps' }, contenu));
 }

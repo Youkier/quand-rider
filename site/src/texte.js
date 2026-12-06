@@ -83,8 +83,12 @@ export function precisionStatut(statut) {
  * Raison de la baisse d'un cran du statut (core.statutJour, champ `baisse`) : « Statut baissé : rafales jusqu'à 31 nd »,
  * « Statut baissé : ressenti −2 °C », ou les deux reliées par « et ». Pas de baisse : null.
  */
-export function phraseBaisse(baisse) {
-  if (!baisse || !Array.isArray(baisse.causes) || !baisse.causes.length) return null;
+/**
+ * Causes d'une baisse de statut, une par entrée : [{ type, texte }], ex. { type: 'rafales', texte: « rafales jusqu'à
+ * 36 nd » }. Partagé par phraseBaisse et resume.phraseSecurite. Pas de baisse : [].
+ */
+export function causesBaisse(baisse) {
+  if (!baisse || !Array.isArray(baisse.causes)) return [];
   // Arrondi à l'entier, sauf s'il tombe sur le seuil (30,4 nd ne doit pas s'écrire « 30 nd ») : une décimale alors.
   const lue = (c) => {
     const r = Math.round(c.valeur);
@@ -93,9 +97,16 @@ export function phraseBaisse(baisse) {
     const d = Math.round(c.valeur * 10) / 10;
     return `${d < 0 ? '−' : ''}${String(Math.abs(d)).replace('.', ',')}`;
   };
-  const mots = baisse.causes.map((c) => (c.type === 'rafales'
-    ? `rafales jusqu'à ${lue(c) ?? formatNombre(c.valeur)} nd` : `ressenti ${lue(c) ? `${lue(c)} °C` : formatTemp(c.valeur)}`));
-  return `Statut baissé : ${mots.join(' et ')}`;
+  return baisse.causes.map((c) => ({
+    type: c.type,
+    texte: c.type === 'rafales'
+      ? `rafales jusqu'à ${lue(c) ?? formatNombre(c.valeur)} nd` : `ressenti ${lue(c) ? `${lue(c)} °C` : formatTemp(c.valeur)}`,
+  }));
+}
+
+export function phraseBaisse(baisse) {
+  const causes = causesBaisse(baisse);
+  return causes.length ? `Statut baissé : ${causes.map((c) => c.texte).join(' et ')}` : null;
 }
 
 const LIBELLES_MODELE = {
@@ -453,7 +464,10 @@ export function formatTempIntervalle(min, max) {
   if (typeof min !== 'number' || typeof max !== 'number') return 'n/d';
   const a = formatTemp(min);
   const b = formatTemp(max);
-  return a === b ? a : `${a.replace(' °C', '')}–${b}`;
+  if (a === b) return a;
+  // Une borne négative : « de −2 à −1 °C » (« −2–−1 » se lit comme une soustraction).
+  if (a.startsWith('−') || b.startsWith('−')) return `de ${a.replace(' °C', '')} à ${b}`;
+  return `${a.replace(' °C', '')}–${b}`;
 }
 
 /**

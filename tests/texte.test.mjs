@@ -202,7 +202,8 @@ test('météo : températures avec vrai signe moins, intervalle, inconnue = n/d'
   assert.equal(formatTemp(null), 'n/d');
   assert.equal(formatTempIntervalle(4, 8), '4–8 °C');
   assert.equal(formatTempIntervalle(4.2, 3.9), '4 °C');
-  assert.equal(formatTempIntervalle(-2, 3), '\u22122–3 °C');
+  assert.equal(formatTempIntervalle(-2, 3), 'de −2 à 3 °C');
+  assert.equal(formatTempIntervalle(-2, -1), 'de −2 à −1 °C');
   assert.equal(formatTempIntervalle(null, null), 'n/d');
 });
 

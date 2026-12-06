@@ -119,7 +119,7 @@ export function validerSpots(brut, lacs) {
       else persos.push(r.spot);
     } else erreurs.push(`spot inconnu : ${s.id}`);
   }
-  if (lacs.length + persos.length > SPOTS_MAX) erreurs.push(`au plus ${SPOTS_MAX} spots en tout (dont les ${lacs.length} lacs de départ)`);
+  if (lacs.length + persos.length > SPOTS_MAX) erreurs.push(`au plus ${SPOTS_MAX} spots en tout (dont les ${lacs.length} spots de départ)`);
   const ordonnes = lacs.filter((l) => depot.has(l.id)).map((l) => depot.get(l.id));
   return { spots: [...ordonnes, ...persos], erreurs };
 }
@@ -212,7 +212,7 @@ export function validerEcarts(brut, defauts, lacs) {
       if (!estObjet(brut.secteurs)) erreurs.push('secteurs : objet attendu');
       else {
         for (const [id, indices] of Object.entries(brut.secteurs)) {
-          if (!idsLacs.has(id)) { erreurs.push(`secteurs : lac inconnu (${id})`); continue; }
+          if (!idsLacs.has(id)) { erreurs.push(`secteurs : spot inconnu (${id})`); continue; }
           entree(id).secteurs = indices;
         }
       }
@@ -417,7 +417,7 @@ export function supprimerGroupe(ecarts, lacs, id) {
 
 /** Retire un spot personnel (un lac du dépôt ne se supprime pas : erreur). */
 export function supprimerSpot(ecarts, lacs, id) {
-  if (lacs.some((l) => l.id === id)) return { ecarts, erreurs: ['un lac du dépôt ne peut pas être supprimé, seulement décoché'] };
+  if (lacs.some((l) => l.id === id)) return { ecarts, erreurs: ['un spot du dépôt ne peut pas être supprimé, seulement décoché'] };
   return avecSpots(ecarts, lacs, (ecarts.spots || []).filter((s) => s.id !== id));
 }
 

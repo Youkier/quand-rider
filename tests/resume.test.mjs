@@ -100,3 +100,30 @@ test("ventTexte : décimales quand l'arrondi tombe sur une borne d'aile que la v
   assert.equal(intervalleVent(min - 0.4, min + 1.3, profil), `${String(min - 0.4).replace('.', ',')}–${min + 1} nd`);
   assert.equal(intervalleVent(15.2, 15.4, profil), '15 nd');
 });
+
+test('phraseSecurite : une seule phrase, par ordre de gravité (orage, statut baissé de X à Y, avertissement d\'aile)', async () => {
+  const { phraseSecurite } = await import('../site/src/resume.js');
+  const alerte = { depasse: true, proche: false, nom: '7 m', maxi: '18', texte: "Rafales au-dessus du maximum de la 7 m (18 nd) : jusqu'à 36 nd" };
+  const baisse = { de: 'probable', causes: [{ type: 'rafales', valeur: 36, seuil: 30 }] };
+  assert.equal(phraseSecurite({ orage: true, baisse, alerte }), 'Orage annoncé : ne pas naviguer.');
+  assert.equal(phraseSecurite({ baisse, alerte, statut: 'possible' }),
+    "Statut baissé de Probable à Possible : rafales jusqu'à 36 nd (max de la 7 m : 18 nd)");
+  const deux = { de: 'probable', causes: [{ type: 'rafales', valeur: 36, seuil: 30 }, { type: 'froid', valeur: -8, seuil: 0 }] };
+  assert.equal(phraseSecurite({ baisse: deux, alerte, statut: 'possible', autres: ['la 5 m couvre 18–25 nd'] }),
+    "Statut baissé de Probable à Possible : rafales jusqu'à 36 nd (max de la 7 m : 18 nd), ressenti −8 °C · la 5 m couvre 18–25 nd");
+  assert.equal(phraseSecurite({ alerte }), alerte.texte);
+  assert.equal(phraseSecurite({ baisse: { de: 'go', causes: [{ type: 'froid', valeur: -8, seuil: 0 }] }, statut: 'probable' }), 'Statut baissé de Go à Probable : ressenti −8 °C');
+  assert.equal(phraseSecurite({}), null);
+});
+
+test('ailesCouvrantRafales : bornes alignées sur ligneAile (rafales = max de l\'aile : rien ; au-dessus : l\'autre aile)', async () => {
+  const { ailesCouvrantRafales } = await import('../site/src/resume.js');
+  const creneau = (raf) => ({ heures: [{ t: 0, vent: 14, rafales: raf, aile: '7m' }, { t: 3600000, vent: 15, rafales: raf - 2, aile: '7m' }] });
+  const max7 = profil.ailes.find((a) => a.id === '7m').vent_max_nd;
+  assert.deepEqual(ailesCouvrantRafales(creneau(max7), profil), []);
+  assert.match(ailesCouvrantRafales(creneau(max7 + 1), profil)[0], /^la 5 m couvre /);
+  const lignePile = ligneAile(creneau(max7), profil);
+  assert.doesNotMatch(lignePile, /au-dessus de sa plage/);
+  assert.match(ligneAile(creneau(max7 + 1), profil), /au-dessus de sa plage/);
+  assert.deepEqual(ailesCouvrantRafales({ heures: [{ t: 0, vent: 14, rafales: null, aile: '7m' }] }, profil), []);
+});

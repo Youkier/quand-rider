@@ -202,7 +202,7 @@ function liste(e) {
         : e.a(e.hrefSpots('nouveau'), { class: 'bouton', id: 'ajouter-spot' }, 'Ajouter un spot'),
       bCocher, bDecocher),
     h('ul', { class: 'liste-spots' }, items),
-    h('p', { class: 'aide' }, `Les alertes (bientôt) porteront sur les ${MOTS[nb] || nb} lacs du dépôt, pas sur cette liste. `
+    h('p', { class: 'aide' }, `Les alertes (bientôt) porteront sur les ${MOTS[nb] || nb} spots du dépôt, pas sur cette liste. `
       + 'Sauvegarde de la liste : export et import dans les ', e.a(e.hrefReglages(), {}, 'réglages'), '.'),
     h('div', { class: 'barre-accueil' }, lienAccueil));
   dessinerGroupes();
@@ -452,11 +452,11 @@ function formulaire(e, cible) {
         h('h3', { id: 'titre-point' }, 'Nom et point'),
         champ('spot-nom', 'Nom du spot', nom, `${NOM_SPOT_MAX} caractères au plus.`),
         h('div', { class: 'duo' }, champ('spot-lat', 'Latitude', lat), champ('spot-lon', 'Longitude', lon)),
-        h('p', { class: 'aide' }, 'Le centre d\'un lac n\'est pas forcément la mise à l\'eau : corrige le point si besoin.'),
+        h('p', { class: 'aide' }, 'Le centre d\'un plan d\'eau n\'est pas forcément la mise à l\'eau : corrige le point si besoin.'),
         carte));
   } else {
     form.append(h('section', { class: 'groupe' }, h('h3', {}, lac.nom),
-      h('p', { class: 'aide' }, 'Lac du dépôt : le nom et le point ne se modifient pas. Vous pouvez changer les directions favorables, ou le décocher dans la liste.'),
+      h('p', { class: 'aide' }, 'Spot du dépôt : le nom et le point ne se modifient pas. Vous pouvez changer les directions favorables, ou le décocher dans la liste.'),
       h('p', { class: 'spot-carte' }, h('a', { href: lienCarte(lac.coordonnees.lat, lac.coordonnees.lon), ...LIEN }, 'Voir sur la carte (nouvel onglet)'))));
   }
   form.append(h('section', { class: 'groupe', 'aria-labelledby': 'titre-secteurs-spot' },

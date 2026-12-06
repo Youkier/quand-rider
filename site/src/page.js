@@ -66,6 +66,13 @@ function aller(href) {
   rendreVue(true);
 }
 e.aller = aller;
+
+// Le nom « Quand Rider » de l'en-tête est un lien vers l'accueil (vue bilan, sans paramètre de détail).
+document.getElementById('lien-accueil').addEventListener('click', (ev) => {
+  if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+  ev.preventDefault();
+  aller(e.hrefAccueil());
+});
 e.rendreVue = () => rendreVue(false);
 
 // ---------------------------------------------------------------- calcul
@@ -111,7 +118,7 @@ function nomSource(src) {
 function bandeaux() {
   const bandes = [];
   if (exemple === '1') {
-    bandes.push(h('p', { class: 'bandeau bandeau--exemple' }, 'Mode exemple : réponses réelles enregistrées le 3 déc. 2026, heure figée à 9 h. Deux lacs, 6 jours de prévision.'));
+    bandes.push(h('p', { class: 'bandeau bandeau--exemple' }, 'Mode exemple : réponses réelles enregistrées le 3 déc. 2026, heure figée à 9 h. Deux spots, 6 jours de prévision.'));
   }
   if (exemple === '2') {
     bandes.push(h('p', { class: 'bandeau bandeau--exemple' }, 'DONNÉES FICTIVES : vent inventé pour voir tous les statuts. Ne pas se fier à ces prévisions.'));
@@ -122,11 +129,10 @@ function bandeaux() {
       'Chargement des prévisions des spots cochés… Un spot ajouté reste « indisponible » le temps de son arrivée.'));
   }
   // Emplacement de hauteur fixe : le message d'attente puis « Tendances à jour » (rien ne saute quand il change).
-  if (!vueEnSaisie() && (e.tendancesEnAttente || e.tendancesChargees)) {
-    bandes.push(e.tendancesEnAttente
-      ? h('p', { class: 'bandeau bandeau--attente bandeau--emplacement', role: 'status' },
-        'Tendances en cours de chargement : les statuts affichés sont provisoires (au plus Possible).')
-      : h('p', { class: 'bandeau bandeau--emplacement bandeau--ok', role: 'status' }, '✓ Tendances à jour.'));
+  // État normal : rien à afficher (seuls le chargement en cours et les erreurs ont un bandeau).
+  if (!vueEnSaisie() && e.tendancesEnAttente) {
+    bandes.push(h('p', { class: 'bandeau bandeau--attente bandeau--emplacement', role: 'status' },
+      'Tendances en cours de chargement : les statuts affichés sont provisoires (au plus Possible).'));
   }
   if (!e.chargement && e.donnees.meta.historiqueIndisponible) {
     bandes.push(h('p', { class: 'bandeau bandeau--erreur', role: 'status' },
@@ -182,7 +188,7 @@ function vueAucunSpot() {
 function ecranChargement() {
   return h('section', { class: 'chargement', 'aria-labelledby': 'titre-chargement' },
     h('p', { class: 'chargement-titre', id: 'titre-chargement', role: 'status' }, 'Chargement des prévisions…'),
-    h('p', { class: 'aide' }, 'Six lacs, dix jours, plusieurs modèles météo : quelques secondes.'),
+    h('p', { class: 'aide' }, 'Six spots, dix jours, plusieurs modèles météo : quelques secondes.'),
     h('ul', { class: 'squelette', 'aria-hidden': 'true' }, h('li'), h('li'), h('li')));
 }
 
@@ -250,6 +256,7 @@ function rendreVue(remonter, conserver = false) {
   remplacer(racine, bandeaux(), contenu);
   e.chargementAffiche = e.chargement && !vueEnSaisie();
   document.title = titre;
+  document.getElementById('lien-accueil').setAttribute('href', e.hrefAccueil());
   document.getElementById('lien-reglages').setAttribute('href', e.hrefReglages());
   document.getElementById('lien-spots').setAttribute('href', e.hrefSpots());
   if (remonter) {
