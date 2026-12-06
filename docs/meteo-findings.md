@@ -381,5 +381,6 @@ Sources : https://docs.ntfy.sh/publish/ (section « Publish as JSON » et sectio
 ## GitHub Actions : retards des passages planifiés (constat du 2026-12-06)
 
 - Run 47579611322 : cron `5 18 * * *` (timezone Europe/Paris) du 2026-12-05 lancé à 22:55:48 UTC, soit 23 h 55 à Paris (5 h 50 de retard). Aucun run pour le cron de 7 h 30 du 2026-12-06 (constaté à 12 h 32).
+- 2026-12-06 au soir (`gh run list`, vérifié à 21 h 01) : aucun run pour les crons `5 18`, `25 18` et `45 18` (Europe/Paris) poussés le 2026-12-06 vers 12 h 45 ; workflow « active ». Les trois tentatives ont été abandonnées.
 - Documentation GitHub (« Events that trigger workflows », événement `schedule`) : le passage peut être retardé en période de forte charge, et des passages peuvent être abandonnés (« dropped »). Conséquence : heures de silence et tentatives multiples (`docs/decisions.md`, 2026-12-06).
 - Accents : rendu correct sur le Pixel lors des envois du 2026-12-05 (Mathieu a lu les notifications).
