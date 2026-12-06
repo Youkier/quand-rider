@@ -945,8 +945,8 @@ export function bilan({ lacs, profil, series, soleil, balises, maintenant }) {
 const RANG_RECO = { go: 4, probable: 3, possible: 2, doute: 1 };
 
 /**
- * Recommandation : d'abord les créneaux non baissés pour rafales (décision de Mathieu, 2026-12-06 : un créneau baissé
- * parce que les rafales dépassent la plage des ailes ne passe en tête que s'il n'y a rien d'autre), puis statut
+ * Recommandation : d'abord les créneaux sans rafales au-dessus du seuil de baisse, qu'ils aient été baissés ou non
+ * (décisions de Mathieu, 2026-12-06 : un tel créneau ne passe en tête que s'il n'y a rien d'autre), puis statut
  * (Go > Probable > Possible > Doute), note du créneau, pente de la tendance, nombre de modèles d'accord, route la plus
  * courte, jour le plus proche.
  * Principal + au plus 2 replis, chacun sur un autre couple (lac, jour).
@@ -957,7 +957,14 @@ export function recommander(leBilan, profil) {
   const note = (c) => (c.creneau ? c.creneau.note : -1);
   const pente = (c) => (c.tendance && estNombre(c.tendance.pente) ? c.tendance.pente : -Infinity);
   const nbAccord = (c) => (c.accord ? c.accord.modeles.length : 0);
-  const rafaleux = (c) => (c.baisse && Array.isArray(c.baisse.causes) && c.baisse.causes.some((x) => x.type === 'rafales') ? 1 : 0);
+  // Rafales au-dessus du seuil de baisse (haut des ailes + statuts.rafales_au_dessus_plage_nd), quel que soit le statut
+  // (décision de Mathieu, 2026-12-06 : un Possible à 31 nd de rafales ne passe pas devant un créneau calme).
+  const seuilRafales = Math.max(...profil.ailes.map((a) => a.vent_max_nd)) + profil.statuts.rafales_au_dessus_plage_nd;
+  const rafaleux = (c) => {
+    if (c.baisse && Array.isArray(c.baisse.causes) && c.baisse.causes.some((x) => x.type === 'rafales')) return 1;
+    const raf = c.creneau && Array.isArray(c.creneau.heures) ? c.creneau.heures.map((x) => x.rafales).filter(estNombre) : [];
+    return raf.length && Math.max(...raf) > seuilRafales ? 1 : 0;
+  };
   const candidates = leBilan.lacs.flatMap((l) => l.cases).filter((c) => RANG_RECO[c.statut]);
   const cmp = (x, y) => (x === y ? 0 : x < y ? -1 : 1);
   candidates.sort((a, b) =>

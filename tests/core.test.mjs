@@ -1406,12 +1406,12 @@ test('commentaire : heures de pluie (au moins la moitié des modèles), pendant 
   assert.equal(dedans.pluieHeures.pendantCreneau, true);
   assert.equal(dedans.perturbe.niveau, 'probable');
   const t = phraseAnalyse(dedans);
-  assert.match(t, /^Analyse automatique : Le temps se dégrade : un passage perturbé est probable, avec pluie annoncée par 4 modèles sur 4, de 14 h à 18 h, pendant ton créneau \(10 h–18 h\)\./);
+  assert.match(t, /^Analyse automatique : Le temps se dégrade : un passage perturbé est probable, avec pluie annoncée par 4 modèles sur 4, de 14 h à 18 h, pendant votre créneau \(10 h–18 h\)\./);
   assert.doesNotMatch(t, /hPa/);
   // hors créneau
   const hors = avecPluieHeures(ids, () => blocPluie(19, 21), CRENEAU);
   assert.equal(hors.pluieHeures.pendantCreneau, false);
-  assert.match(phraseAnalyse(hors), /de 19 h à 21 h, en dehors de ton créneau \(10 h–18 h\)/);
+  assert.match(phraseAnalyse(hors), /de 19 h à 21 h, en dehors de votre créneau \(10 h–18 h\)/);
   // pile la moitié des modèles : l'heure compte ; moins de la moitié : non
   assert.ok(avecPluieHeures(ids, (i) => (i < 2 ? blocPluie(14, 16) : {})).pluieHeures);
   assert.equal(avecPluieHeures(ids, (i) => (i < 1 ? blocPluie(14, 16) : {})).pluieHeures, null);
@@ -1611,4 +1611,16 @@ test('recommandation : un créneau baissé pour rafales passe derrière tous les
   assert.equal(r.replis[1].lac, 'naussac');
   const seul = recommander(bilanDe([cas('naussac', '2099-01-03', 'go', { baisse: rafales, creneau: { note: 9 } })]), profil);
   assert.equal(seul.principal.lac, 'naussac'); // rien d'autre : il reste proposé
+});
+
+test('recommandation : un Possible non baissé mais à rafales au-dessus du seuil passe aussi derrière', () => {
+  const seuil = Math.max(...profil.ailes.map((a) => a.vent_max_nd)) + profil.statuts.rafales_au_dessus_plage_nd;
+  const cr = (raf, note) => ({ note, heures: [{ t: 0, vent: 13, rafales: raf }, { t: 3600000, vent: 14, rafales: null }] });
+  const b = bilanDe([
+    cas('naussac', '2099-01-05', 'possible', { creneau: cr(seuil + 1, 9) }),
+    cas('aydat', '2099-01-02', 'possible', { creneau: cr(seuil, 1) }),
+  ]);
+  const r = recommander(b, profil);
+  assert.equal(r.principal.lac, 'aydat'); // rafales pile au seuil : pas pénalisé
+  assert.equal(r.replis[0].lac, 'naussac');
 });
