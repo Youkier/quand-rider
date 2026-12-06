@@ -945,8 +945,10 @@ export function bilan({ lacs, profil, series, soleil, balises, maintenant }) {
 const RANG_RECO = { go: 4, probable: 3, possible: 2, doute: 1 };
 
 /**
- * Recommandation : statut (Go > Probable > Possible > Doute), puis note du créneau, puis pente de la
- * tendance, puis nombre de modèles d'accord, puis route la plus courte, puis jour le plus proche.
+ * Recommandation : d'abord les créneaux non baissés pour rafales (décision de Mathieu, 2026-12-06 : un créneau baissé
+ * parce que les rafales dépassent la plage des ailes ne passe en tête que s'il n'y a rien d'autre), puis statut
+ * (Go > Probable > Possible > Doute), note du créneau, pente de la tendance, nombre de modèles d'accord, route la plus
+ * courte, jour le plus proche.
  * Principal + au plus 2 replis, chacun sur un autre couple (lac, jour).
  */
 export function recommander(leBilan, profil) {
@@ -955,10 +957,12 @@ export function recommander(leBilan, profil) {
   const note = (c) => (c.creneau ? c.creneau.note : -1);
   const pente = (c) => (c.tendance && estNombre(c.tendance.pente) ? c.tendance.pente : -Infinity);
   const nbAccord = (c) => (c.accord ? c.accord.modeles.length : 0);
+  const rafaleux = (c) => (c.baisse && Array.isArray(c.baisse.causes) && c.baisse.causes.some((x) => x.type === 'rafales') ? 1 : 0);
   const candidates = leBilan.lacs.flatMap((l) => l.cases).filter((c) => RANG_RECO[c.statut]);
   const cmp = (x, y) => (x === y ? 0 : x < y ? -1 : 1);
   candidates.sort((a, b) =>
-    RANG_RECO[b.statut] - RANG_RECO[a.statut]
+    rafaleux(a) - rafaleux(b)
+    || RANG_RECO[b.statut] - RANG_RECO[a.statut]
     || cmp(note(b), note(a))
     || cmp(pente(b), pente(a))
     || nbAccord(b) - nbAccord(a)

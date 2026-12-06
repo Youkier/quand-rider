@@ -1596,3 +1596,19 @@ test('lacsEffectifs : identifiants dangereux ignorés, doublons écartés, coord
   assert.equal(r[1].coordonnees.lat, 45.12346);
   assert.equal(r[1].coordonnees.lon, 0);
 });
+
+test('recommandation : un créneau baissé pour rafales passe derrière tous les autres (décision du 2026-12-06)', () => {
+  const rafales = { de: 'probable', causes: [{ type: 'rafales', valeur: 36, seuil: 30 }] };
+  const froid = { de: 'probable', causes: [{ type: 'froid', valeur: -8, seuil: 9 }] };
+  const b = bilanDe([
+    cas('naussac', '2099-01-03', 'possible', { baisse: rafales, creneau: { note: 9 } }),
+    cas('aydat', '2099-01-02', 'doute', { creneau: { note: 1 } }),
+    cas('bort', '2099-01-04', 'possible', { baisse: froid, creneau: { note: 2 } }),
+  ]);
+  const r = recommander(b, profil);
+  assert.equal(r.principal.lac, 'bort'); // baissé pour le froid seulement : reste classé par statut
+  assert.equal(r.replis[0].lac, 'aydat');
+  assert.equal(r.replis[1].lac, 'naussac');
+  const seul = recommander(bilanDe([cas('naussac', '2099-01-03', 'go', { baisse: rafales, creneau: { note: 9 } })]), profil);
+  assert.equal(seul.principal.lac, 'naussac'); // rien d'autre : il reste proposé
+});

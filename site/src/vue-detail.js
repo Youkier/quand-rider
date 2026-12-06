@@ -513,10 +513,22 @@ function flecheDirection(dir, favorable) {
     s('path', { d: 'M0 -8 L6 4 H2 V8 H-2 V4 H-6 Z', transform: `rotate(${(dir + 180) % 360})`, fill: 'currentColor' }));
 }
 
-function texteStatutHeure(e, type, aile, mots) {
+/**
+ * Rafales au-dessus de la plage de l'aile de l'heure (décision de Mathieu, 2026-12-06) : l'heure reste dans le créneau
+ * (règle n° 5, vent moyen seul), mais la coche verte devient « rafales fortes » en orange. Rafales ou aile inconnues : non.
+ */
+function rafalesFortes(profil, aile, rafales) {
+  const a = aile === null || aile === undefined ? null : profil.ailes.find((x) => x.id === aile);
+  return !!a && Number.isFinite(rafales) && rafales > a.vent_max_nd;
+}
+
+function texteStatutHeure(e, type, aile, mots, rafales = null) {
   const { profil } = e;
   if (type === 'orage') return h('span', { class: 'hh-orage' }, icone.orage(), ' orage');
   if (type === 'indisponible') return h('span', { class: 'hh-nd' }, 'indisponible');
+  if (type === 'creneau' && rafalesFortes(profil, aile, rafales)) {
+    return h('span', { class: 'hh-ok hh-ok--raf' }, `créneau ${nomAile(profil, aile)} · rafales fortes`);
+  }
   if (type === 'creneau') return h('span', { class: 'hh-ok' }, icone.ok(), ` créneau ${nomAile(profil, aile)}`);
   if (type === 'court') return h('span', { class: 'hh-court' }, `trop court (créneau < ${profil.creneau.duree_min_h} h)`);
   return h('span', { class: 'hh-hors' }, mots.length ? mots.join(', ') : 'hors plage');
@@ -525,13 +537,14 @@ function texteStatutHeure(e, type, aile, mots) {
 function ligneHeure(e, lac, ev, type, modeleId) {
   const { profil } = e;
   const favorable = ev.dir !== null && dansSecteurs(ev.dir, lac.secteurs, profil.direction.tolerance_deg);
-  return h('li', { class: `hh-ligne${type === 'creneau' ? ' hh-ligne--creneau' : ''}` },
+  const raf = type === 'creneau' && rafalesFortes(profil, ev.aile, ev.rafales) ? ' hh-ligne--rafales' : '';
+  return h('li', { class: `hh-ligne${type === 'creneau' ? ' hh-ligne--creneau' : ''}${raf}` },
     h('span', { class: 'hh-heure' }, formatHeure(ev.t, profil.fuseau)),
     h('span', { class: 'hh-vent' },
       ev.vent === null ? 'indisponible' : [h('strong', {}, ventTexte(ev.vent, profil)), ' nd'],
       ev.rafales === null ? null : h('span', { class: 'hh-raf' }, `rafales ${formatNombre(ev.rafales)}`)),
     h('span', { class: 'hh-dir' }, ev.dir === null ? 'direction indisponible' : [flecheDirection(ev.dir, favorable), ` ${formatDirection(ev.dir)}`]),
-    h('span', { class: 'hh-statut' }, texteStatutHeure(e, type, ev.aile, motsRaisons(ev))),
+    h('span', { class: 'hh-statut' }, texteStatutHeure(e, type, ev.aile, motsRaisons(ev), ev.rafales)),
     h('span', { class: 'hh-meteo' }, groupeMeteoPlage(e, lac, modeleId, ev.t, ev.t + 3600000)));
 }
 
@@ -550,9 +563,10 @@ function ligneGroupe(e, lac, g, modeleId) {
   const heures = g.fin - g.debut > 3600000 ? `${formatHeure(g.debut, f)}–${formatHeure(g.fin, f)}` : formatHeure(g.debut, f);
   const favorable = g.dir !== null && dansSecteurs(g.dir, lac.secteurs, profil.direction.tolerance_deg);
   const raf = g.rafMin === null ? null : `rafales ${formatIntervalle(g.rafMin, g.rafMax, '').trim()}`;
-  return h('li', { class: `hg-ligne${g.type === 'creneau' ? ' hg-ligne--creneau' : ''}` },
+  const fortes = g.type === 'creneau' && rafalesFortes(profil, g.aile, g.rafMax) ? ' hg-ligne--rafales' : '';
+  return h('li', { class: `hg-ligne${g.type === 'creneau' ? ' hg-ligne--creneau' : ''}${fortes}` },
     h('span', { class: 'hg-heures' }, heures),
-    h('span', { class: 'hg-statut' }, texteStatutHeure(e, g.type, g.aile, g.mots)),
+    h('span', { class: 'hg-statut' }, texteStatutHeure(e, g.type, g.aile, g.mots, g.rafMax)),
     h('span', { class: 'hg-vent' },
       g.ventMin === null ? 'vent indisponible' : h('strong', {}, intervalleVent(g.ventMin, g.ventMax, profil)),
       raf ? h('span', { class: 'hh-raf' }, ` · ${raf}`) : null),
