@@ -16,17 +16,9 @@
       "plafond": 1,
       "s": "possible"
     },
-    "naussac|2026-12-09": {
-      "plafond": 1,
-      "s": "aucun"
-    },
-    "naussac|2026-12-10": {
-      "plafond": 1,
-      "s": "aucun"
-    },
     "naussac|2026-12-11": {
-      "plafond": 1,
-      "s": "possible"
+      "plafond": 2,
+      "s": "probable"
     },
     "naussac|2026-12-12": {
       "plafond": 1,
@@ -44,17 +36,9 @@
       "plafond": 1,
       "s": "possible"
     },
-    "pareloup|2026-12-09": {
-      "plafond": 1,
-      "s": "possible"
-    },
-    "pareloup|2026-12-10": {
-      "plafond": 1,
-      "s": "possible"
-    },
     "pareloup|2026-12-11": {
-      "plafond": 1,
-      "s": "possible"
+      "plafond": 2,
+      "s": "probable"
     },
     "pareloup|2026-12-12": {
       "plafond": 1,
