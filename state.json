@@ -4,10 +4,6 @@
       "plafond": 1,
       "s": "possible"
     },
-    "bort|2026-12-11": {
-      "plafond": 1,
-      "s": "aucun"
-    },
     "bort|2026-12-18": {
       "plafond": 1,
       "s": "possible"
@@ -16,13 +12,9 @@
       "plafond": 1,
       "s": "possible"
     },
-    "naussac|2026-12-11": {
-      "plafond": 2,
-      "s": "probable"
-    },
     "naussac|2026-12-12": {
       "plafond": 1,
-      "s": "doute"
+      "s": "aucun"
     },
     "naussac|2026-12-13": {
       "plafond": 1,
@@ -35,10 +27,6 @@
     "naussac|2026-12-17": {
       "plafond": 1,
       "s": "possible"
-    },
-    "pareloup|2026-12-11": {
-      "plafond": 2,
-      "s": "probable"
     },
     "pareloup|2026-12-12": {
       "plafond": 1,
@@ -55,10 +43,6 @@
     "pareloup|2026-12-17": {
       "plafond": 1,
       "s": "possible"
-    },
-    "vichy|2026-12-11": {
-      "plafond": 1,
-      "s": "aucun"
     },
     "vichy|2026-12-18": {
       "plafond": 1,
