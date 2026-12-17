@@ -9,8 +9,12 @@
       "s": "possible"
     },
     "aydat|2026-12-20": {
+      "plafond": 1,
+      "s": "possible"
+    },
+    "aydat|2026-12-22": {
       "plafond": 0,
-      "s": "doute"
+      "s": "annule"
     },
     "bort|2026-12-18": {
       "plafond": 1,
@@ -40,13 +44,9 @@
       "plafond": 1,
       "s": "possible"
     },
-    "naussac|2026-12-16": {
-      "plafond": 2,
-      "s": "aucun"
-    },
     "naussac|2026-12-17": {
-      "plafond": 1,
-      "s": "possible"
+      "plafond": 2,
+      "s": "probable"
     },
     "naussac|2026-12-19": {
       "plafond": 1,
@@ -68,15 +68,15 @@
       "plafond": 1,
       "s": "possible"
     },
-    "pareloup|2026-12-16": {
-      "plafond": 2,
-      "s": "aucun"
-    },
     "pareloup|2026-12-17": {
-      "plafond": 1,
-      "s": "possible"
+      "plafond": 2,
+      "s": "probable"
     },
     "pareloup|2026-12-19": {
+      "plafond": 1,
+      "s": "doute"
+    },
+    "pareloup|2026-12-20": {
       "plafond": 1,
       "s": "possible"
     },
@@ -90,19 +90,23 @@
     },
     "pareloup|2026-12-23": {
       "plafond": 1,
-      "s": "possible"
+      "s": "doute"
     },
     "pareloup|2026-12-24": {
       "plafond": 1,
-      "s": "possible"
+      "s": "aucun"
     },
     "pareloup|2026-12-26": {
+      "plafond": 1,
+      "s": "aucun"
+    },
+    "pareloup|2026-12-27": {
       "plafond": 1,
       "s": "possible"
     },
     "vichy|2026-12-18": {
-      "plafond": 1,
-      "s": "doute"
+      "plafond": 0,
+      "s": "annule"
     },
     "vichy|2026-12-19": {
       "plafond": 1,
