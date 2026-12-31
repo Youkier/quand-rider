@@ -2,7 +2,7 @@
   "cases": {
     "aydat|2026-12-31": {
       "plafond": 2,
-      "s": "probable"
+      "s": "aucun"
     },
     "aydat|2027-01-01": {
       "plafond": 1,
@@ -90,7 +90,7 @@
     },
     "pareloup|2026-12-31": {
       "plafond": 1,
-      "s": "possible"
+      "s": "aucun"
     },
     "pareloup|2027-01-02": {
       "plafond": 1,
